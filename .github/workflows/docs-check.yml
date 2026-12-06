@@ -1,0 +1,31 @@
+name: Shared engineering records
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  docs-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Required files and ignore rules
+        run: node tools/scripts/check-shared-docs.mjs
+      - name: PR handoff and AI log checks
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node tools/scripts/check-pr-docs.mjs --base "$BASE_SHA"
+      - name: Contract documentation checks
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node tools/scripts/check-contract-changes.mjs --base "$BASE_SHA"

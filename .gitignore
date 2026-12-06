@@ -1,0 +1,49 @@
+# Reproducible dependencies/build/test artifacts
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+playwright-report/
+test-results/
+.vite/
+.cache/
+__pycache__/
+*.pyc
+.venv/
+*.blend1
+*.blend2
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+# Private AI workspace (never put shared records here)
+.local-ai/
+.codex-local/
+# Real environment and keys
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+# Runtime DB and sidecars
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+/data/
+/backups/
+/apps/server/data/
+/apps/server/backups/
+/runtime-saves/
+# NEVER ignore AGENTS.md, docs/, handoff/, AI_DEV_LOG/, ADRs,
+# contracts source, migrations, or required runtime assets.

@@ -1,0 +1,28 @@
+# Replace placeholders with actual authorized GitHub usernames before copying to CODEOWNERS.
+* miaomiao0319
+/apps/web/src/app/ miaomiao0319
+/apps/web/src/world/ miaomiao0319
+/apps/web/public/assets/ miaomiao0319
+/assets-source/ miaomiao0319
+/tools/asset-generation/ miaomiao0319
+/tools/asset-validation/ miaomiao0319
+/apps/web/src/gameplay/ Jane-ra
+/apps/server/ wq-wq-wq-wq
+/apps/web/src/infrastructure/ wq-wq-wq-wq
+/deploy/ wq-wq-wq-wq
+/apps/web/src/ui/ selina616
+/apps/web/src/minigames/ selina616
+/apps/web/src/styles/ selina616
+/tests/e2e/ selina616
+/packages/contracts/ miaomiao0319
+/docs/06-tracking/handoff/A.md miaomiao0319
+/docs/06-tracking/handoff/B.md Jane-ra
+/docs/06-tracking/handoff/C.md wq-wq-wq-wq
+/docs/06-tracking/handoff/D.md selina616
+/docs/06-tracking/AI_DEV_LOG/A.md miaomiao0319
+/docs/06-tracking/AI_DEV_LOG/B.md Jane-ra
+/docs/06-tracking/AI_DEV_LOG/C.md wq-wq-wq-wq
+/docs/06-tracking/AI_DEV_LOG/D.md selina616
+/.github/ miaomiao0319 wq-wq-wq-wq
+/.gitignore miaomiao0319
+/.gitattributes miaomiao0319
