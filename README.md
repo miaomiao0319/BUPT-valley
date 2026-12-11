@@ -2,7 +2,7 @@
 
 以北京邮电大学为原型的 Web 3D 像素风校园生活模拟游戏。四人团队，智能软件工程课程大实践。轻松探索、课堂小游戏、生活养成、随机事件、猫咪互动、角色成长。
 
-**本仓库当前交付是工程基准 v1.0，不是游戏代码 v1.0。** 尚无已验证的游戏实现、依赖锁文件或部署服务。请勿将设计示例当作实现或测试证据。
+**当前工作树包含工程基准及 Web 启动底座，不是游戏代码 v1.0。** 尚无已验证的游戏实现或部署服务。请勿将设计示例当作实现或测试证据。
 
 ## 开始使用（A 先操作）
 
@@ -10,7 +10,13 @@
 2. 阅读 [AGENTS](AGENTS.md)、[贡献指南](CONTRIBUTING.md)、[文件跟踪策略](docs/04-standards/FILE_TRACKING_POLICY.md)。填入真实 GitHub 用户名，将 `.github/CODEOWNERS.example` 复制为 `.github/CODEOWNERS`；检查账号具有对应权限。截止日期、部署配置等见 [待确认清单](docs/01-project/OPEN_DECISIONS.md)。
 3. 精确暂存本包文件（含隐藏文件），运行 `node tools/scripts/check-shared-docs.mjs`。需要 Git 与 Node.js；目标运行环境 Node.js 24 LTS。脚本检查跟踪状态，必须在 `git add` 后执行。检查 `git diff --cached --name-only` 与 `git diff --cached`，人工提交、推送 main（首次基准由 A 授权；此后走 PR）。
 4. 邀请 B/C/D 克隆仓库，发放 [四人 Prompt](docs/05-collaboration/CODEX_PROMPTS.md)。每人建立独立功能分支、读取最新基准，按任务开发。未连接仓库的 GPT 可手动上传相关 Markdown（不要上传密钥）。
-5. 按 [开发计划](docs/05-collaboration/DEVELOPMENT_PLAN.md) 做 M0 原型与公共契约，再做 M1 首个真实纵向闭环。未生成 `package.json` 前不要执行 npm 工程命令；后续由 A 协调创建并验证。
+5. 按 [开发计划](docs/05-collaboration/DEVELOPMENT_PLAN.md) 做 M0 原型与公共契约，再做 M1 首个真实纵向闭环。根 npm 工程和 Web 启动底座已建立，server、共享契约及完整 M0 验证仍待完成。
+
+## Web 工程启动（A-INIT-01 子任务）
+
+使用 Node.js 24 和 npm，在仓库根目录执行 `npm ci`，然后运行 `npm run dev:web`，打开终端显示的本地地址。当前页面为开发占位入口，尚无游戏功能。
+
+检查命令：`npm run lint`、`npm run format:check`、`npm run typecheck`、`npm test`、`npm run build`。单元测试使用 Vitest/jsdom，不能替代真实浏览器或 WebGL 验证。Server 和 contracts 工作区、CI 代码检查及共享契约尚待后续任务。
 
 ## 文档导航
 

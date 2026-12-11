@@ -1,25 +1,20 @@
 # A 模块交接记录
 
-- 负责人：A（真实 GitHub 账号 TBD）
-- 职责：项目架构与3D世界
-- 当前阶段：INIT 未开始
-- 当前任务/PR：TBD
-- 最近更新：工程基准 v1.0（设计初始化）
+- 负责人：A；当前任务：A-INIT-01 首个子任务，分支 A-cyc，待评审和合并。
+- 当前阶段：M0 初始化；根 npm Workspaces 与 Web 启动底座已在任务工作树实现，待评审。
 
 ## 当前可用功能
-尚无经过验证的游戏实现。
 
-## 公开接口
-设计基准见 TECH_STACK、ARCHITECTURE、DIRECTORY_STRUCTURE、WORLD_INTERFACE、APPLICATION_INTERFACE、ASSET_GUIDELINES；实际代码/Schema 未冻结，M0 联合完成。
-
-## 对其他成员的影响
-按 TEAM_ROLES 及公共契约；实际变更待任务发生。
-
-## 当前依赖
-真实依赖/Mock：尚未实现。不得以此声明测试通过。
+React/Vite 占位页面；根锁文件、strict TypeScript、ESLint、Prettier 和 Vitest/jsdom 基础检查。尚无游戏功能。
 
 ## 验证
-游戏命令及测试：未执行。基准包工具验证单独见 BASELINE_QA。
 
-## 未完成及下一步
-按 TASK_BREAKDOWN 开始本人 INIT/P0，创建 Issue；待确认事项见 OPEN_DECISIONS。每个实质性 PR 更新此当前快照。
+2026-12-09 复验 lint、format:check、typecheck、test（1 项）、build 均通过；2026-12-06 执行 npm ci 和本机浏览器验证通过。文档检查见 AI 开发记录。
+
+## 接口和依赖
+
+未创建共享 Schema、业务模块或 Mock。server/contracts 包及正式接口待联合确认；依赖版本见根锁文件。ESLint 当前覆盖工程配置和 Web，未覆盖既有 tools 脚本。
+
+## 下一步
+
+评审并合并后继续 A-INIT-01 剩余工作、A-INIT-02 完整规则、A-INIT-03 原型与 A-INIT-04 联合契约。M0 尚未完成。原始主工作区 README 有独立未提交修改，未带入本工作树。

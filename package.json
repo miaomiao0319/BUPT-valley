@@ -1,0 +1,38 @@
+{
+  "name": "bupt-campus-tales",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "npm run dev --workspace @campus-tales/web",
+    "dev:web": "npm run dev --workspace @campus-tales/web",
+    "lint": "eslint .",
+    "format:check": "prettier --check package.json tsconfig.base.json eslint.config.js prettier.config.js \"apps/web/**/*.{ts,tsx,json,html}\"",
+    "typecheck": "npm run typecheck --workspace @campus-tales/web",
+    "test": "vitest run --config apps/web/vite.config.ts",
+    "build": "npm run build --workspace @campus-tales/web",
+    "check:docs": "node tools/scripts/check-shared-docs.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "jsdom": "^31.0.1",
+    "prettier": "^3.10.2",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}
