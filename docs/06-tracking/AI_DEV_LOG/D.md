@@ -35,3 +35,9 @@
 
 - 按用户转述的团队新协作安排，D 长期使用 D-llf；将两个任务的阶段性交付记录整理在本工作树，保留跑酷独立工作树。
 - 本机 Node v24.14.1 执行 `node --test apps/web/src/minigames/game2048.test.ts apps/web/src/minigames/runner.test.ts`：28 项通过。UI、试玩及完整集成尚未验收。
+
+### Vitest 迁移与工程底座同步（2026-12-11）
+
+- 用户手动将已合并的 A 工程底座同步至 D-llf；AI 将临时集成目录验证的四个文件同步到正式工作树。核心规则仅格式化，测试迁移至 Vitest expect；未修改公共配置。
+- 临时集成环境 Vitest 29 项、typecheck、lint、format:check、build 通过；用户报告 GPT 独立静态复核原 28 项测试和 80 条断言保留。
+- 本机正式工作树 Node v24.24.0、npm 11.21.3：`npm ci` 通过；`npm test` 29 项通过，`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build` 和 shared-docs、pr-docs、contract-changes 均退出码 0。未进行 UI 或浏览器验收。
