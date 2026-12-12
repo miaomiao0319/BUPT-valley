@@ -118,22 +118,29 @@ it('keeps the old row on failed migration and atomically backs it up on success'
   }
 });
 
-it('preserves malformed and unsupported payloads on read', async () => {
+it('lists healthy saves alongside unreadable records and preserves the originals', async () => {
   const databaseName = 'bad-save-test';
   const repository = createLocalSaveRepository(databaseName);
   const inspection = new Dexie(databaseName);
   try {
-    await repository.list();
+    const original = await repository.save(createRequest);
+    expect(original.ok).toBe(true);
     await inspection.open();
     const table = inspection.table('saves');
     const broken = { saveId: 'broken', localRevision: 1, data: { schemaVersion: 1 } };
     const future = { saveId: 'future', localRevision: 1, data: { ...data, schemaVersion: 2 } };
     await table.bulkPut([broken, future]);
+    const beforeList = await table.toArray();
+    expect(await repository.list()).toMatchObject({
+      ok: true,
+      data: [{ saveId: 'original', revision: 1 }],
+    });
+    expect(await repository.load('original')).toEqual(original);
     expect(await repository.load('broken')).toMatchObject({ error: { code: 'INVALID_SAVE_DATA' } });
     expect(await repository.load('future')).toMatchObject({
       error: { code: 'UNSUPPORTED_SAVE_VERSION' },
     });
-    expect(await table.toArray()).toEqual([broken, future]);
+    expect(await table.toArray()).toEqual(beforeList);
   } finally {
     repository.close();
     inspection.close();

@@ -248,7 +248,8 @@ export function createLocalSaveRepository(
         const summaries = [];
         for (const record of records) {
           const data = readSnapshot(record.data);
-          if (!data.ok) return data;
+          // Keep unreadable records intact; a direct load still reports their error.
+          if (!data.ok) continue;
           summaries.push(toSummary(record, data.data));
         }
         return ok(summaries);

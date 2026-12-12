@@ -107,7 +107,7 @@ interface AppSavePort {
 
 ## C-P0-01～03 本地仓储候选
 
-infrastructure/localSaveRepository.ts 提供 Dexie 初始化、创建、列表摘要、读取及带版本的更新和删除。内部只存 localRevision，返回时投影为 revision。删除与保留已用 ID 在同一事务完成，旧标签页无法命中复用 ID 的新档。当前启用内部候选 v1 校验，覆盖世界坐标、时间与学期摘要、有限数值及纯数据结构；B 的领域校验、正式共享 Schema、迁移、用户作用域和 App 接入待后续实现。读到坏档时返回明确错误，列表目前也会返回校验错误供 App 处理，坏记录不静默删除。
+infrastructure/localSaveRepository.ts 提供 Dexie 初始化、创建、列表摘要、读取及带版本的更新和删除。内部只存 localRevision，返回时投影为 revision。删除与保留已用 ID 在同一事务完成，旧标签页无法命中复用 ID 的新档。当前启用内部候选 v1 校验，覆盖世界坐标、时间与学期摘要、有限数值及纯数据结构；B 的领域校验、正式共享 Schema、迁移、用户作用域和 App 接入待后续实现。列表仅返回可读取的存档摘要；单个失败不会影响正常档。不可读取的记录保留原样，按 ID 读取时仍返回明确错误。
 
 ## C-P0-04 本地 JSON 备份候选
 
