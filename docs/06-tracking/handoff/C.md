@@ -1,25 +1,125 @@
 # C 模块交接记录
 
-- 负责人：C（真实 GitHub 账号 TBD）
+- 负责人：成员 C
 - 职责：持久化、后端与部署
-- 当前阶段：INIT 未开始
-- 当前任务/PR：TBD
-- 最近更新：工程基准 v1.0（设计初始化）
+- 当前阶段：M0 独立原型验证；团队工程接入待协调
+- 当前任务：C-INIT-01～05；C 暂无对应开放 PR
+- 最近更新：2026-12-10
 
-## 当前可用功能
-尚无经过验证的游戏实现。
+## 已验证的原型
 
-## 公开接口
-设计基准见 DATABASE_DESIGN、DEPLOYMENT、SAVE_SCHEMA、PERSISTENCE_INTERFACE、API_CONTRACT、WEBSOCKET_PROTOCOL、SECURITY_STANDARDS；实际代码/Schema 未冻结，M0 联合完成。
+| 任务 | 独立验证结果 |
+| --- | --- |
+| C-INIT-01 | Fastify + TypeBox 健康接口返回 200；合法请求通过，缺字段、类型错误及越界请求返回 400。 |
+| C-INIT-02 | Drizzle Kit 生成 SQLite 迁移。迁移在两个独立文件数据库中可应用和重复执行，关闭并重开后读回相同数据。 |
+| C-INIT-03 | 真实 Edge 写入 IndexedDB 后刷新页面、关闭标签页再打开，均通过 Dexie 读回同一条记录。 |
+| C-INIT-05 | Windows 和 Linux 镜像内均通过类型检查和 4 项后端测试。临时容器的健康接口返回 200，验证后已停止容器。 |
 
-## 对其他成员的影响
-按 TEAM_ROLES 及公共契约；实际变更待任务发生。
+原型代码位于团队仓库外。本分支尚无正式存档仓储、后端服务、部署配置或共享 Schema 实现。上述结果是独立原型证据，团队工程测试待接入后运行。
 
-## 当前依赖
-真实依赖/Mock：尚未实现。不得以此声明测试通过。
+## 接口与依赖
 
-## 验证
-游戏命令及测试：未执行。基准包工具验证单独见 BASELINE_QA。
+C-INIT-04 已收到 A、B、D 的反馈。C 已整理存档契约送审稿，并以其为开发基线。A 协调共享 Schema 与 Fixtures 的正式冻结。
 
-## 未完成及下一步
-按 TASK_BREAKDOWN 开始本人 INIT/P0，创建 Issue；待确认事项见 OPEN_DECISIONS。每个实质性 PR 更新此当前快照。
+A 的前端底座 PR #2 仍开放，主分支尚无根 npm Workspace 和锁文件。Dexie 接入依赖 Web 底座及依赖调整确认；后端接入需与 A 对齐 server Workspace、依赖版本和根锁文件。
+
+## 验证限制与下一步
+
+- 后端原型保持严格源码类型检查，使用 skipLibCheck 跳过第三方声明内部检查。
+- npm 官方审计报告包含开发依赖时 4 项中等告警，均来自 Drizzle Kit 到旧版 esbuild 的同一依赖链；仅运行依赖的审计为 0 项。正式接入后用团队锁文件复验。
+- 接入 C-wyf 后重跑团队类型检查、测试、构建及浏览器恢复验收，根据评审结论推进共享契约。独立验证的命令和环境见 C 的 AI 开发记录。
+
+## 基于 A-cyc 的接入预演
+
+以下验证基于 A-cyc 的 d0aa06f 快照，代码、依赖和锁文件改动均留在团队仓库外的预演目录。
+
+- Dexie：Web Workspace 接入 Dexie 4.4.7 后，lint、格式、类型检查、Web 单测和 Vite 构建通过。构建产物在 Edge 中通过刷新与关页重开恢复验证。当前 jsdom 在 Node 24 上要求至少 24.15.0，实测前端使用 24.22.3。
+- 后端：使用 npm 11.21.3 生成的统一锁文件，在 Linux 完成干净安装、两端类型检查、5 项测试和 Web 构建。根测试需限定 Web Vitest 的收集范围，并单独运行 server 的 node:test。Drizzle 迁移 SQL 与 meta 文件需一起保留。
+- 容器：构建阶段跑检查和测试，运行阶段仅安装 server 生产依赖。健康接口返回 200，实际加载并执行 SQLite 查询，确认运行镜像无 Drizzle Kit。运行依赖安装报告 0 项告警。
+- Windows 限制：npm 11.6.2 生成的预演锁文件出现 esbuild 复装冲突。改用 npm 11.21.3 后，Windows Node 24.22.3 环境的干净安装仍在 better-sqlite3 构建环节受阻，日志显示缺少 VC++ 工具链。该组合尚未通过，Linux 路径已验证。正式接入前需与 A 确认 Node/npm 版本、Windows 原生依赖安装路径及根测试命令。
+
+## M0 验收证据与正式接入清单
+
+- 独立浏览器原型：运行 npm test，在 Edge 中通过写入、刷新、关闭标签页再打开的 1 项验证。
+- 独立后端原型：运行 npm run db:generate、npm run typecheck、npm test，Windows 和 Linux 各通过 4 项测试。Docker 容器的健康接口返回 200。
+- 联合 Workspace 预演：基于 A-cyc d0aa06f，使用 npm 11.21.3 和同一份根锁文件。Linux 镜像内 npm ci、前后端类型检查、Web 构建与 5 项测试通过；在预演目录执行 verify-joint.ps1，Edge 恢复、后端健康接口和 SQLite 查询均通过。Windows 原生安装限制见上节。
+- 本地仓储独立预演：在原型目录运行 node --test repository.test.mjs，真实 Edge 8 项通过。覆盖 CRUD、两个标签页的版本保护、写入回滚与重试、更新和删除并发、JSON 往返与拒绝非法导入、迁移备份及回滚、设置刷新恢复与坏数据默认值。
+- 正式接入顺序：先确认主分支工程底座和 A 同意的 Web/server 依赖、Node/npm 版本、根锁文件及测试入口；再用冻结后的共享 Schema 替换测试数据，确认存档 ID 复用和版本规则；最后重跑两端检查、运行依赖审计、真实浏览器和 App 联调。分开运行 Web Vitest 与 server node:test，纳入统一根测试入口。
+- 预演的存档字段、导入上限、版本转换和设置默认值属于测试样例；正式值待契约确认。M0 联合契约及仓库内实现尚未验收。
+
+## M1 本地存档闭环预演
+
+在仓库外使用真实 Edge 和 IndexedDB，模拟课程结算，保存并恢复业务与世界快照。node --test m1.test.mjs 通过 4 项：刷新恢复奖励及位置；事务失败后保留旧档并只重试写入；坏档读取失败时保留原档及当前会话；场景准备失败时同样保留原档与会话。App 协调、B 结算和 A 场景均使用预演 Mock，未验证真实课堂联调。正式 M1 仍需接入共享 Schema、A 的 SaveCoordinator、B 的业务快照和 D 的小游戏。
+
+补充浏览器边界验证：M1 预演的 node --test m1.test.mjs 现为 7 项通过。关闭标签页时，未提交的事务保留旧检查点，已提交的事务恢复完整新检查点。测试给同名新档分配新 UUID，旧标签页对已删除旧 ID 的写入和删除均返回 SAVE_NOT_FOUND，新档未受影响。正式 ID 分配与导入冲突规则仍需随共享契约确认。
+
+## C-INIT-03 团队底座复验
+
+本地 C-wyf 已快进至 main 的 bdd8cd7，保留原有 C 工程记录。Dexie 4.4.7 接入候选在团队仓库外基于该提交验证，原型页面独立位于 infrastructure，未改 App 入口或共享契约。统一锁文件的 npm ci、lint、format:check、typecheck、Vitest 29 项与 Web build 通过。真实 Edge 在 Vite 开发服务器的原型页面验证写入、刷新与关页重开读回。根构建验证团队应用，原型页面仅供开发验证。正式接入仍待 A 确认 Web Workspace 依赖及根锁文件修改。
+
+## C-INIT-03 本地分支接入
+
+Dexie 4.4.7 与开发专用原型页面已接入本地 C-wyf。在 npm run dev 后，访问 /src/infrastructure/dexie-probe.html 可手动验证测试记录保存与刷新恢复。团队入口和共享契约保持原状。锁文件只新增 Dexie 条目，拟在 PR 中由 A 审阅。尚未提交或上传。
+
+## M0 接入与送审状态
+
+C-INIT-01/02/03/05 的最小实现已接入 C-wyf 本地工作区。服务端入口在 apps/server，容器使用 deploy/Dockerfile.server，生产依赖安装与验证阶段分离。Root npm test 依次执行 Web Vitest 和 server 的 node:test。服务端使用 .node-test.ts 命名，避免被 Vitest 收集。server 校验路由和 SQLite 表均为 M0 原型，Web 的 Dexie 页面为独立开发验证入口。
+
+复现方式：在仓库根目录执行 docker build -f deploy/Dockerfile.server -t campus-tales-c-m0:local .。用 docker run --rm -p 127.0.0.1:3000:3000 campus-tales-c-m0:local 启动本地验证实例，再访问 http://127.0.0.1:3000/api/v1/health。Web 原型在 npm run dev:web 后访问 /src/infrastructure/dexie-probe.html。
+
+## C-INIT-04 存档契约送审稿
+
+下列规则作为 C 模块开发基线。既有共享文档继续生效，新增的 App 签名和业务决策随 PR 审查。D 可用对应的 App Mock 开发 UI。
+
+| 边界 | 开发规则 |
+| --- | --- |
+| 快照 | 沿用 SAVE_SCHEMA 的 `{ schemaVersion, contentVersion, world, game }` 外层。A 提供 WORLD_INTERFACE 中的 `{ sceneId, position, rotationY }`；B 提供纯数据业务快照，覆盖时钟、资源、课表与进度、签到、预选挑战、挑战记录、结算幂等记录、学期与奖章、任务、事件、宠物、成长及 PRNG 内部状态。App 在业务操作结束后，同步取得两份独立快照，中途不等待异步操作。A/B 分别提供内部字段和实际样例，C 不替两方固化业务字段。 |
+| 校验和恢复 | C 校验结构和版本，必要时迁移且保留原档备份；A 准备场景及落点，B 校验业务字段并处理遗留挑战。App 在两方准备成功且读取请求仍有效时切换会话，失败时保留现有会话。 |
+| 版本 | 本地记录内部用 `localRevision`，App 收到的摘要和写入结果只暴露 `revision`。新建使用 `expectedRevision: null`，更新和删除传正整数版本，在同一 Dexie 事务内完成检查和变更。游戏快照一致性由 App 保证，仓储版本用于防止跨标签覆盖。 |
+| 首次建档 | App 在新游戏状态已就绪时创建 UUID。名称省略或去除首尾空格后为空时，使用「新存档」。仓储提交成功后才设为活动档。后续保存更新该档，P0 无另存。 |
+| 界面 | D 只调用 App 端口。普通失败可重试保存。冲突时可取消并保留本地未保存进度，也可经玩家确认后读取最新存档。删除前由 UI 确认，删除使用摘要版本。 |
+
+App 端口候选签名如下。业务失败统一返回项目 `Result`，状态为只读投影。此处是送审签名，目前无 App 实现。
+
+```ts
+interface AppSavePort {
+  getSaveState(): Readonly<AppSaveState>;
+  subscribeSaveState(listener: (state: Readonly<AppSaveState>) => void): () => void;
+  listSaves(): Promise<Result<readonly SaveSummary[]>>;
+  createSave(name?: string): Promise<Result<SaveSummary>>;
+  saveCurrent(): Promise<Result<SaveSummary>>;
+  retrySave(): Promise<Result<SaveSummary>>;
+  loadSave(saveId: string): Promise<Result<void>>;
+  deleteSave(saveId: string, expectedRevision: number): Promise<Result<void>>;
+}
+```
+
+`AppSaveState` 包含 `activeSaveId: string | null`、`dirty: boolean`，以及操作状态 `idle | saving | saved | save-failed | loading | load-failed | conflict`。失败或冲突状态携带共享错误码。只有写入已提交且采集后没有进一步修改，UI 才提示「已保存」。挑战运行及结算期间由 App 拒绝外部保存、读档和删除，UI 同步禁用入口。App 内部检查点保存走独立协调路径。
+
+检查点与重试规则
+
+1. 签到结算后保存。接受挑战时，B 准备 `in-progress` 快照，App 写入检查点，确认提交后才启动小游戏。
+2. 检查点明确未提交时，允许重试同一次写入。玩家取消时，由 B 撤回这次临时挑战启动记录，恢复挑战机会，保留签到奖励和已扣的上课资源。提交结果不确定时，先读回目标档并核对预期版本及同一次写入的持久化凭据，不能仅凭版本增加判断。凭据和核对协议留给 App/C 联调。无法证明时保持启动受阻，也不撤回临时启动状态。
+3. 已持久化的 `in-progress` 在恢复时由 B 标记 `interrupted`，作废旧 ID，保留签到知识与资源扣除，消耗挑战机会且不发小游戏奖励。已提交检查点但小游戏技术启动失败，暂按同一中断规则设计。是否返还资源或开放例外重试，由 B 在审查时确认，C 仓储不依赖这项选择。
+4. 同 ID 同结果返回原结算，同 ID 不同结果拒绝。结算完成后 App 采集并保存，失败只重试持久化，不重放结算。若结算快照未提交且页面关闭，下次只能恢复已提交的启动检查点，按中断规则处理，本次小游戏奖励无法保留。
+
+送审验收重点包括首次建档事务失败、签到后取消未提交的挑战、已提交后启动失败、提交结果不明、复合快照中途修改、结算保存失败后重试、关页后拒绝迟到结果，以及冲突后保留原存档与当前会话。C 仓储可基于上述外层和仓储规则继续开发。正式机器 Schema 仍需用 A/B 的快照类型与样例补全，App 接入和共同测试随相应模块交付。
+
+## C-P0-01～03 本地仓储候选
+
+infrastructure/localSaveRepository.ts 提供 Dexie 初始化、创建、列表摘要、读取及带版本的更新和删除。内部只存 localRevision，返回时投影为 revision。删除与保留已用 ID 在同一事务完成，旧标签页无法命中复用 ID 的新档。当前启用内部候选 v1 校验，覆盖世界坐标、时间与学期摘要、有限数值及纯数据结构；B 的领域校验、正式共享 Schema、迁移、用户作用域和 App 接入待后续实现。列表仅返回可读取的存档摘要；单个失败不会影响正常档。不可读取的记录保留原样，按 ID 读取时仍返回明确错误。
+
+## C-P0-04 本地 JSON 备份候选
+
+C 的 `infrastructure/localSaveImportExport.ts` 可导出存档名和数据快照，导入经 UTF-8 大小、JSON、候选版本和结构检查，再调用注入的世界与业务校验器。导入统一生成新 ID，通过现有仓储以新档创建，避免覆盖；文件不带 ID、持久化版本或同步元数据。候选备份上限为 1 MiB。正式 App/UI 接入时需注入真实世界与业务校验器；旧版本迁移属于 C-P0-05。
+
+## C-P0-05～08 本地仓储收尾与验证
+
+- C-P0-05：Dexie 存储结构升级到 v2，新增 `saveBackups`。列表只检查转换结果；读取配置了转换器的旧档时，在同一事务内保存原记录、替换快照并递增本地版本。失败回滚。当前没有正式历史快照转换器；版本 0 仅作测试输入，默认配置拒绝不支持的版本。JSON 导入仍只接受候选现行版本。
+- C-P0-06/08：仓库内 Vitest 覆盖独立连接竞争写入、过期删除、旧表升级和迁移失败回滚、坏档和未来版本保护、JSON 备份往返与重复 ID。使用测试依赖 fake-indexeddb，另在真实 Edge 与 IndexedDB 通过备份往返及仓储 CRUD/CAS 两个用例。
+- C-P0-07：新增 LocalStorage 设置仓储。调用方注入结构校验和默认值；缺失、损坏或读失败时回退到默认值，写失败显式返回 false。项目设置字段、默认值及 UI 绑定仍由调用方接入。
+- 当前缓存的主分支和 A/B/D 分支未发现可接入的完整真实快照与 App 端口；共享 Schema、正式领域校验与 M1 真实闭环仍未验收。
+
+## M0 送审自查
+
+送审范围为 C-INIT-01～05，附本地仓储、JSON 备份、迁移机制和设置仓储候选。候选 P0 内容用于复用和验证，不作为 M0 正式接口已冻结的依据。请 A 重点审阅根 Workspace、锁文件和测试命令，以及 App 端口签名、SaveData 外层、世界与业务快照样例的衔接。最小镜像仅供验证，仍包含原型请求校验路由。

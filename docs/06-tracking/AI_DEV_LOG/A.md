@@ -18,3 +18,9 @@
 - 用户要求后续开发使用 A-cyc；基于最新 origin/main 的相同提交创建 A-cyc 并保留此工作树现有未提交内容。
 - 复验 npm run lint、npm run format:check、npm run typecheck、npm test（1 项）和 npm run build 均通过。依赖安装和浏览器启动验证为 2026-12-06 的记录，本次未重做。
 - 已获取远程引用：D-llf 有未合并小游戏核心逻辑；本任务未合并或修改其内容。共享文档检查须待正式文件暂存后重跑；未执行提交、推送。
+
+## 2026-12-12 · PR #4 / C-P0-02、C-P0-08
+
+- 成员 A 授权直接修复 C-wyf 的存档列表，保留既有 Result<SaveSummary[]> 签名。列表跳过校验或迁移失败的记录，单档读取保留原有错误码，存储内容保持原样。
+- 扩展 fake-indexeddb 回归用例，先复现坏档导致列表失败，再验证正常档可列出并读取、损坏档与未来版本仍分别报错、所有原记录保持原样。
+- npm test（Web 38 项、后端 4 项）、lint、format:check、前后端类型检查、Web build 和共享文档检查通过。未复跑浏览器 IndexedDB 或 Docker。
