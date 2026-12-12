@@ -41,3 +41,23 @@
 - 用户手动将已合并的 A 工程底座同步至 D-llf；AI 将临时集成目录验证的四个文件同步到正式工作树。核心规则仅格式化，测试迁移至 Vitest expect；未修改公共配置。
 - 临时集成环境 Vitest 29 项、typecheck、lint、format:check、build 通过；用户报告 GPT 独立静态复核原 28 项测试和 80 条断言保留。
 - 本机正式工作树 Node v24.24.0、npm 11.21.3：`npm ci` 通过；`npm test` 29 项通过，`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build` 和 shared-docs、pr-docs、contract-changes 均退出码 0。未进行 UI 或浏览器验收。
+
+### 小游戏试玩界面原型（2026-12-12）
+
+- 在 D 模块新增 Vite 独立页面、React 试玩与 Canvas 绘制；未修改共享契约或 App 主入口。
+- 本机 `npm test` 29 项通过，`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build` 通过；尚未添加 UI 生命周期测试或进行浏览器人工验收。构建命令默认只构建主入口，不代表试玩页生产构建已验证。
+
+### 人工试玩反馈与界面收尾
+
+- 用户报告浏览器实际试玩两款小游戏，玩法和视觉基本符合预期，2048 棋盘偏大；AI 拆分游戏组件和开发试玩入口，缩小棋盘、增强空格提示。
+- 本机运行 `npm test`：31 项通过；`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build` 均通过。新增测试覆盖退出确认、单次结束回调和失焦暂停；跑酷输入、RAF 清理和完整 Strict Mode 生命周期仍待组件级验证。布局调整尚待人工复核。
+
+### 组件审查修复
+
+- 根据独立审查反馈，分离组件样式、固定配置快照、调整焦点与退出确认、暂停时停止 RAF 并处理初始化异常；未修改纯逻辑或公共契约。
+- 本机 `npm test` 34 项通过；typecheck、lint、format:check、build 通过。新增测试覆盖退出取消、失焦和配置隔离等；跑酷 UI 输入、胜负映射和完整 RAF/监听器清理仍未全面测试。主入口 build 不验证独立试玩页面。
+
+### 焦点及生命周期收尾
+
+- 恢复取消确认后的焦点；容器焦点转向外部时暂停并释放跑酷按键。MiniGameManager 每次新挑战须重新挂载独立 Game 实例。
+- 本机 `npm test`：37 项通过；typecheck、lint、format:check、build 均通过。shared-docs 因 6 个新增文件未暂存而失败；未执行 git add。浏览器最终复核由用户进行，主入口 build 不验证独立试玩页。
