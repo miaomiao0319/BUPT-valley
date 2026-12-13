@@ -113,10 +113,7 @@ export function deriveRandomSeed(rootSeed: number, streamId: string): number {
 }
 
 /** Fisher–Yates 洗牌；不改变输入集合，也不产生额外的随机抽取。 */
-export function shuffle<T>(
-  current: RandomGeneratorState,
-  items: readonly T[],
-): RandomDraw<T[]> {
+export function shuffle<T>(current: RandomGeneratorState, items: readonly T[]): RandomDraw<T[]> {
   const value = [...items];
   let next = restoreRandomState(current);
   for (let index = value.length - 1; index > 0; index -= 1) {
