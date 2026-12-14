@@ -6,7 +6,7 @@
 
 ## 开始使用（A 先操作）
 
-1. 将 ZIP 解压到已有仓库根目录；先检查已有 README、忽略规则和工作区，按需合并，不覆盖其他成员未提交工作。保留隐藏目录 `.github` 等；不要将 ZIP 本身或外层目录提交。
+1. 先检查已有 README、忽略规则和工作区，按需合并，不覆盖其他成员未提交工作。保留隐藏目录 `.github` 等。
 2. 阅读 [AGENTS](AGENTS.md)、[贡献指南](CONTRIBUTING.md)、[文件跟踪策略](docs/04-standards/FILE_TRACKING_POLICY.md)。填入真实 GitHub 用户名，将 `.github/CODEOWNERS.example` 复制为 `.github/CODEOWNERS`；检查账号具有对应权限。截止日期、部署配置等见 [待确认清单](docs/01-project/OPEN_DECISIONS.md)。
 3. 精确暂存本包文件（含隐藏文件），运行 `node tools/scripts/check-shared-docs.mjs`。需要 Git 与 Node.js；目标运行环境 Node.js 24 LTS。脚本检查跟踪状态，必须在 `git add` 后执行。检查 `git diff --cached --name-only` 与 `git diff --cached`，人工提交、推送 main（首次基准由 A 授权；此后走 PR）。
 4. 邀请 B/C/D 克隆仓库，发放 [四人 Prompt](docs/05-collaboration/CODEX_PROMPTS.md)。每人建立独立功能分支、读取最新基准，按任务开发。未连接仓库的 GPT 可手动上传相关 Markdown（不要上传密钥）。
