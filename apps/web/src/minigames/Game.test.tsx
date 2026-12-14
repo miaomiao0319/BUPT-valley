@@ -19,6 +19,7 @@ test('2048 has no developer settings and confirms exit only once', () => {
   fireEvent.click(screen.getByText('退出挑战'));
   expect(finish).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('确认退出'));
+  expect(screen.getByRole('status').textContent).toBe('挑战已退出。');
   expect(finish).toHaveBeenCalledTimes(1);
   expect(finish.mock.calls[0][0]).toMatchObject({ outcome: 'failure', status: 'aborted' });
   view.unmount();
@@ -31,6 +32,20 @@ test('blur pauses and resume is available', () => {
   expect(screen.getByText('继续')).toBeTruthy();
   fireEvent.click(screen.getByText('继续'));
   expect(screen.getByText('暂停')).toBeTruthy();
+});
+test('cancel exit while paused restores focus without resuming or moving tiles', () => {
+  const view = render(<Game kind="2048" options={defaults} finish={vi.fn()} />);
+  const root = view.container.querySelector('section')!;
+  fireEvent.click(screen.getByText('暂停'));
+  const before = Array.from(view.container.querySelectorAll('.tile'), (tile) => tile.textContent);
+  fireEvent.click(screen.getByText('退出挑战'));
+  fireEvent.click(screen.getByText('取消'));
+  expect(screen.getByText('继续')).toBeTruthy();
+  expect(document.activeElement).toBe(root);
+  fireEvent.keyDown(root, { key: 'ArrowLeft' });
+  expect(
+    Array.from(view.container.querySelectorAll('.tile'), (tile) => tile.textContent),
+  ).toStrictEqual(before);
 });
 test('cancel exit restores prior state and focus loss prevents automatic resume', () => {
   render(<Game kind="2048" options={defaults} finish={vi.fn()} />);
@@ -47,7 +62,10 @@ test('session keeps target snapshot after parent rerender', () => {
   const finish = vi.fn();
   const view = render(<Game kind="2048" options={defaults} finish={finish} />);
   view.rerender(<Game kind="2048" options={{ ...defaults, target: 512 }} finish={finish} />);
-  expect(screen.getByText(/目标：2048/)).toBeTruthy();
+  expect(screen.getByText(/目标方块：2048/)).toBeTruthy();
+  expect(screen.getByText('挑战目标：合成一个2048方块')).toBeTruthy();
+  expect(screen.getByText(/累计积分：0/)).toBeTruthy();
+  expect(screen.getByText(/最大方块：[24]/)).toBeTruthy();
 });
 test('invalid configuration reports a single error result', () => {
   const finish = vi.fn();
@@ -58,6 +76,7 @@ test('invalid configuration reports a single error result', () => {
   );
   expect(finish).toHaveBeenCalledTimes(1);
   expect(finish.mock.calls[0][0]).toMatchObject({ status: 'error', outcome: 'failure' });
+  expect(screen.getByRole('status').textContent).toBe('挑战因技术异常结束。');
 });
 test('2048 keys move tiles, pause prevents moves, cancel returns focus', () => {
   const { container } = render(<Game kind="2048" options={defaults} finish={vi.fn()} />);
@@ -112,6 +131,7 @@ test('runner frame loop pauses, resumes, ends and cleans up in StrictMode', () =
   step(6000);
   expect(finish).toHaveBeenCalledTimes(1);
   expect(finish.mock.calls[0][0]).toMatchObject({ status: 'timeout', outcome: 'success' });
+  expect(screen.getByRole('status').textContent).toBe('挑战成功，已坚持至计时结束。');
   expect(callbacks.size).toBe(0);
   view.unmount();
   expect(callbacks.size).toBe(0);
@@ -167,5 +187,6 @@ test('runner jumps on space, ignores repeats, pauses on background and collision
   step(9000);
   expect(finish).toHaveBeenCalledTimes(1);
   expect(finish.mock.calls[0][0]).toMatchObject({ outcome: 'failure', status: 'completed' });
+  expect(screen.getByRole('status').textContent).toBe('挑战失败，碰到障碍物。');
   expect(callbacks.size).toBe(0);
 });

@@ -276,8 +276,10 @@ export function Game({
       {kind === '2048' ? (
         <>
           <p>
-            得分：{board?.score} / 目标：{optionsSnapshot.target}
+            累计积分：{board?.score ?? 0} / 最大方块：{Math.max(0, ...(board?.board.flat() ?? []))}{' '}
+            / 目标方块：{optionsSnapshot.target}
           </p>
+          <p>挑战目标：合成一个{optionsSnapshot.target}方块</p>
           <div className="grid">
             {board?.board.flat().map((n, i) => (
               <div className={`tile tile-${n}`} key={i}>
@@ -301,7 +303,17 @@ export function Game({
       )}
       {result ? (
         <p role="status">
-          {result.outcome === 'success' ? '挑战成功' : '挑战失败'}（{result.status}）
+          {result.status === 'aborted'
+            ? '挑战已退出。'
+            : result.status === 'error'
+              ? '挑战因技术异常结束。'
+              : kind === '2048'
+                ? result.outcome === 'success'
+                  ? '挑战成功，已合成目标方块。'
+                  : '挑战失败，已无可移动的方块。'
+                : result.outcome === 'success'
+                  ? '挑战成功，已坚持至计时结束。'
+                  : '挑战失败，碰到障碍物。'}
         </p>
       ) : (
         <>
@@ -332,8 +344,8 @@ export function Game({
                     runner?.resume();
                     last.current = null;
                     setPaused(false);
-                    container.current?.focus();
                   }
+                  container.current?.focus();
                 }}
               >
                 取消

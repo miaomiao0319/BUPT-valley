@@ -61,3 +61,16 @@
 
 - 恢复取消确认后的焦点；容器焦点转向外部时暂停并释放跑酷按键。MiniGameManager 每次新挑战须重新挂载独立 Game 实例。
 - 本机 `npm test`：37 项通过；typecheck、lint、format:check、build 均通过。shared-docs 因 6 个新增文件未暂存而失败；未执行 git add。浏览器最终复核由用户进行，主入口 build 不验证独立试玩页。
+
+### PR #5 焦点修复（2026-12-14）
+
+- 按 B 审核意见修复暂停时取消退出的焦点恢复，新增暂停状态与棋盘不变的测试；校园 UI 草稿保留在 stash，未触及。
+- 本机 `npm test` 38 项通过；typecheck、lint、format:check、build、shared-docs、pr-docs、contract-changes、`git diff --check` 均退出码 0。用户此前报告 shared-docs 通过；本轮浏览器尚待用户验收。
+
+- 根据用户浏览器试玩反馈，2048 分别展示累计积分、最大方块和目标方块，结果展示中文文案；跑酷及退出、异常结果也使用中文。未改变纯规则或公共契约。本机 `npm test` 38 项通过，typecheck、lint、format:check、build、shared-docs 通过；新文案待用户浏览器复核。
+
+### 浏览器人工验收
+
+- 用户报告本人浏览器验收九项全部通过：2048 三项指标、目标 16 动态文案、2048 胜负、暂停退出取消、跑酷碰撞及计时成功、两游戏失焦暂停恢复退出、100% 缩放下画面及按钮完整。
+- 用户报告 GPT 对最新版 Game.tsx 和 Game.test.tsx 的独立静态复核认可修改；本机此前 `npm test` 38 项通过，typecheck、lint、format:check、build、shared-docs、pr-docs 和 contract-changes 通过。人工和 GPT 结果均为用户转述。
+- 长按重复事件独立断言、监听器数量和完整 Strict Mode 覆盖留待联调；正式 MiniGameManager 使用唯一 challengeId 重新挂载每局，score、奖励与存档适配尚未完成。
