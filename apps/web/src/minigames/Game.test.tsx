@@ -190,3 +190,78 @@ test('runner jumps on space, ignores repeats, pauses on background and collision
   expect(screen.getByRole('status').textContent).toBe('挑战失败，碰到障碍物。');
   expect(callbacks.size).toBe(0);
 });
+
+test('pointer on the 2048 grid restores focus without scrolling and keyboard moves tiles', () => {
+  const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+  const { container } = render(<Game kind="2048" options={defaults} finish={vi.fn()} />);
+  const game = container.querySelector('section')!;
+  expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  const pause = screen.getByText('暂停');
+  pause.focus();
+  const tiles = () => Array.from(container.querySelectorAll('.tile'), (tile) => tile.textContent);
+  const before = tiles();
+  const tile = container.querySelector('.tile')!;
+  expect(fireEvent.pointerDown(tile)).toBe(false);
+  expect(document.activeElement).toBe(game);
+  expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+  for (const key of ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'])
+    fireEvent.keyDown(game, { key });
+  expect(tiles()).not.toStrictEqual(before);
+  pause.focus();
+  expect(fireEvent.pointerDown(pause)).toBe(true);
+  expect(document.activeElement).toBe(pause);
+  fireEvent.click(pause);
+  expect(screen.getByText('继续')).toBeTruthy();
+  fireEvent.click(screen.getByText('退出挑战'));
+  const cancel = screen.getByText('取消');
+  cancel.focus();
+  expect(fireEvent.pointerDown(cancel)).toBe(true);
+  expect(document.activeElement).toBe(cancel);
+  fireEvent.click(cancel);
+  expect(screen.getByText('继续')).toBeTruthy();
+});
+
+test('pointer on runner canvas restores focus and space causes a jump', () => {
+  let next = 0;
+  const callbacks = new Map<number, FrameRequestCallback>();
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+    callbacks.set(++next, cb);
+    return next;
+  });
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+    callbacks.delete(id);
+  });
+  const arc = vi.fn();
+  const ctx = {
+    clearRect: vi.fn(),
+    beginPath: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    arc,
+    stroke: vi.fn(),
+    fillRect: vi.fn(),
+  };
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+    ctx as unknown as CanvasRenderingContext2D,
+  );
+  const step = (time: number) => {
+    const entries = [...callbacks.values()];
+    callbacks.clear();
+    act(() => entries.forEach((cb) => cb(time)));
+  };
+  const { container } = render(<Game kind="runner" options={defaults} finish={vi.fn()} />);
+  const game = container.querySelector('section')!;
+  const canvas = screen.getByLabelText('跑酷游戏画面');
+  screen.getByText('暂停').focus();
+  expect(fireEvent.pointerDown(canvas)).toBe(false);
+  expect(document.activeElement).toBe(game);
+  step(0);
+  fireEvent.keyDown(game, { code: 'Space' });
+  step(100);
+  expect(arc.mock.lastCall?.[1]).toBeLessThan(128);
+  fireEvent.keyUp(game, { code: 'Space' });
+  fireEvent.click(screen.getByText('暂停'));
+  expect(screen.getByText('继续')).toBeTruthy();
+  fireEvent.click(screen.getByText('继续'));
+  expect(screen.getByText('暂停')).toBeTruthy();
+});

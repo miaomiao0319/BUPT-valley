@@ -2,12 +2,12 @@
 
 - 负责人：D（真实 GitHub 账号 TBD）
 - 职责：UI与小游戏
-- 当前阶段：D-P0-08 和 D-P0-09 纯逻辑已阶段性验收；Vitest 迁移完成，UI 待开发
-- 当前任务/PR：D-llf 阶段性交付；尚未提交或创建 PR
-- 最近更新：2026-12-11
+- 当前阶段：2048 与跑酷独立 UI 已由成员 D 人工验收；PR #5 指针焦点修复已完成，待浏览器复验。
+- 当前任务/PR：D-P0-08 / D-P0-09，PR #5；独立修复分支 fix/pr5-pointer-focus，基于 576cc7f。
+- 最近更新：2026-12-15
 
 ## 当前可用功能
-2048 纯规则支持配置、生成策略、种子随机数和终局会话；跑酷纯逻辑支持固定步长、障碍生成、跳跃、碰撞、暂停和终局。两者仅完成纯逻辑阶段性验收，UI、人工试玩、正式公共契约接入和完整 P0 验收尚未完成。
+2048 和跑酷具备纯规则、独立 UI、暂停及退出处理。用户此前报告两款游戏的九项浏览器人工验收通过。PR #5 新增棋盘及 Canvas 指针焦点修复，浏览器复验待用户完成。正式公共契约与完整 P0 集成验收待完成。
 
 ## 公开接口
 设计基准见 UI_GUIDELINES、UI_INTERFACE、MINIGAME_INTERFACE、APPLICATION_INTERFACE、GAMEPLAY_INTERFACE、INTEGRATION_PLAN；实际代码/Schema 未冻结，M0 联合完成。
@@ -16,7 +16,15 @@
 按 TEAM_ROLES 及公共契约；实际变更待任务发生。
 
 ## 当前依赖
-A 的 React/Vite 底座已合并至 main 并同步到 D-llf；测试使用 Vitest。正式公共契约及应用协调层尚未完成，UI 和人工试玩尚未实现。
+A 的 React/Vite 底座已合并至 main 并同步到 D-llf；测试使用 Vitest。正式公共契约及应用协调层尚未完成。
+
+## 本次 PR #5 复审修复（2026-12-15）
+
+用户转述 B 发现点击 2048 棋盘或跑酷 Canvas 后键盘焦点丢失。现对游戏区域指针按下阻止默认失焦，使用 preventScroll 恢复 section 焦点；按钮与确认框沿用原处理。
+
+本机 Node v24.24.0、npm 11.21.3。npm test 40 项通过，typecheck、lint、format:check、build、shared-docs、pr-docs、contract-changes 与 git diff --check 通过。PR Docs 和 Contract Changes 脚本基于已提交 HEAD，未覆盖本轮未提交修复；实际代码与文档差异另已核对。浏览器对指针默认焦点的复验由用户进行。
+
+跟进事项包括跑酷渲染节流、确认框可访问性、CSS 与 CI；2048 RAF 及挑战独立挂载已在本地 MiniGameManager 批次处理。该批次仍待正式接口及系统联调，PR #5 合并后需同步本次焦点修复。
 
 ## 验证
 `node --test apps/web/src/minigames/game2048.test.ts`：10 项通过（Node v24.14.1）；本机未进行 TypeScript 类型检查、UI 或集成测试。用户报告独立环境中上一版本 9 项测试和严格类型检查通过。
@@ -29,7 +37,7 @@ A 的 React/Vite 底座已合并至 main 并同步到 D-llf；测试使用 Vites
 2048 无时限与公共 durationSeconds 表达、结果中明确胜负、跑酷正常到时成功语义及成功/失败奖励映射，待 A/B/D 联合确认；未修改公共契约。
 
 ## 未完成及下一步
-底座合并后开发两个 UI、完成暂停计时和人工试玩，再进行正式接口集成。跑酷随机异常可能保留未处理时间，UI 捕获技术异常后必须终止该挑战。Issue 状态未核实。
+用户浏览器复核本次焦点修复，PR #5 合并后将修复同步到本地 MiniGameManager 版本，再进行正式接口集成。跑酷随机异常可能保留未处理时间，UI 捕获技术异常后必须终止该挑战。Issue 状态未核实。
 
 2026-12-12：新增 D 内部试玩页面和两款游戏界面原型，尚未进行浏览器人工验收或组件生命周期自动化测试；试玩结果为内部类型，未接入正式业务契约。
 

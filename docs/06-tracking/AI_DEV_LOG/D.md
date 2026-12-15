@@ -74,3 +74,9 @@
 - 用户报告本人浏览器验收九项全部通过：2048 三项指标、目标 16 动态文案、2048 胜负、暂停退出取消、跑酷碰撞及计时成功、两游戏失焦暂停恢复退出、100% 缩放下画面及按钮完整。
 - 用户报告 GPT 对最新版 Game.tsx 和 Game.test.tsx 的独立静态复核认可修改；本机此前 `npm test` 38 项通过，typecheck、lint、format:check、build、shared-docs、pr-docs 和 contract-changes 通过。人工和 GPT 结果均为用户转述。
 - 长按重复事件独立断言、监听器数量和完整 Strict Mode 覆盖留待联调；正式 MiniGameManager 使用唯一 challengeId 重新挂载每局，score、奖励与存档适配尚未完成。
+
+### 2026-12-15 · PR #5 棋盘与 Canvas 指针焦点修复
+
+- 成员 D 转述 B 的复审发现，点击游戏区域后容器失焦会使方向键或空格失效。基于远程 D-llf 的 576cc7f 在独立工作树和 fix/pr5-pointer-focus 分支修复。初次挂载及棋盘、Canvas 的指针按下使用 preventScroll 聚焦，游戏区域阻止原生默认失焦。确认框打开时不抢焦点，按钮仍使用原交互。
+- 新增真实 Game 组件回归，检查棋盘点击后方向键改变方块、Canvas 点击后空格产生跳跃、初始及点击聚焦参数，以及暂停、继续、取消按钮行为。本机 npm test 40 项通过；typecheck、lint、format:check、build 均退出 0。shared-docs 通过，pr-docs 与 contract-changes 检查通过但仅比较已提交 HEAD；git diff --check 通过。
+- 成员 D 此前报告两款小游戏浏览器九项验收通过，本轮焦点修复浏览器复验尚待完成。jsdom 的指针事件不能代表真实浏览器默认焦点行为。跑酷绘制节流、确认框可访问性、CSS 和 CI 留作后续；2048 RAF 和挑战独立挂载已在本地 MiniGameManager 批次处理，PR #5 合并后需将焦点修复同步到该批次。未修改纯规则、共享契约或其他成员模块。

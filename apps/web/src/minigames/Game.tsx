@@ -106,7 +106,7 @@ export function Game({
     finishRef.current = finish;
   }, [finish]);
   useEffect(() => {
-    container.current?.focus();
+    container.current?.focus({ preventScroll: true });
   }, []);
   useEffect(() => {
     let frame = 0;
@@ -257,6 +257,11 @@ export function Game({
     setResult(r);
     finishRef.current(r);
   }
+  function focusPlayArea(event: React.PointerEvent<HTMLElement>) {
+    if (confirm) return;
+    event.preventDefault();
+    container.current?.focus({ preventScroll: true });
+  }
   return (
     <section
       className="minigame"
@@ -280,7 +285,7 @@ export function Game({
             / 目标方块：{optionsSnapshot.target}
           </p>
           <p>挑战目标：合成一个{optionsSnapshot.target}方块</p>
-          <div className="grid">
+          <div className="grid" onPointerDown={focusPlayArea}>
             {board?.board.flat().map((n, i) => (
               <div className={`tile tile-${n}`} key={i}>
                 {n || ''}
@@ -295,7 +300,13 @@ export function Game({
             剩余 {Math.max(0, optionsSnapshot.duration - (snapshot?.elapsed ?? 0)).toFixed(1)} 秒 /
             已越过 {snapshot?.passed ?? 0}
           </p>
-          <canvas ref={canvas} width={800} height={220} aria-label="跑酷游戏画面" />
+          <canvas
+            ref={canvas}
+            width={800}
+            height={220}
+            aria-label="跑酷游戏画面"
+            onPointerDown={focusPlayArea}
+          />
           <p>
             <kbd>Space</kbd> 按空格键跳跃，坚持至计时结束即可成功。
           </p>
