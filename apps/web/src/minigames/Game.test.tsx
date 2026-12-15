@@ -265,3 +265,52 @@ test('pointer on runner canvas restores focus and space causes a jump', () => {
   fireEvent.click(screen.getByText('继续'));
   expect(screen.getByText('暂停')).toBeTruthy();
 });
+
+test.each([
+  ['标题', (game: HTMLElement) => game.querySelector('h2')!],
+  [
+    '积分',
+    (game: HTMLElement) =>
+      Array.from(game.querySelectorAll('p')).find((p) => p.textContent?.includes('累计积分'))!,
+  ],
+  [
+    '操作提示',
+    (game: HTMLElement) =>
+      Array.from(game.querySelectorAll('p')).find((p) => p.textContent === '方向键移动')!,
+  ],
+  ['容器', (game: HTMLElement) => game],
+])('pointer on %s restores focus and directional keys change the board', (_label, target) => {
+  const view = render(
+    <Game kind="2048" options={{ ...defaults, initial: 16, weight4: 0 }} finish={vi.fn()} />,
+  );
+  const game = view.container.querySelector('section')!;
+  const before = Array.from(game.querySelectorAll('.tile'), (tile) => tile.textContent);
+  screen.getByText('暂停').focus();
+  expect(fireEvent.pointerDown(target(game))).toBe(false);
+  expect(document.activeElement).toBe(game);
+  fireEvent.keyDown(game, { key: 'ArrowLeft' });
+  expect(Array.from(game.querySelectorAll('.tile'), (tile) => tile.textContent)).not.toStrictEqual(
+    before,
+  );
+});
+
+test('interactive button descendants retain their native pointer and focus behavior', () => {
+  const view = render(<Game kind="2048" options={defaults} finish={vi.fn()} />);
+  const pause = screen.getByText('暂停');
+  const child = document.createElement('span');
+  pause.appendChild(child);
+  pause.focus();
+  expect(fireEvent.pointerDown(child)).toBe(true);
+  expect(document.activeElement).toBe(pause);
+  child.remove();
+  fireEvent.click(pause);
+  expect(screen.getByText('继续')).toBeTruthy();
+  fireEvent.click(screen.getByText('退出挑战'));
+  const cancel = screen.getByText('取消');
+  cancel.focus();
+  expect(fireEvent.pointerDown(screen.getByText('确认退出？退出视为失败。'))).toBe(true);
+  expect(document.activeElement).toBe(cancel);
+  fireEvent.click(cancel);
+  expect(screen.getByText('继续')).toBeTruthy();
+  expect(view.container.querySelector('[role=dialog]')).toBeNull();
+});
