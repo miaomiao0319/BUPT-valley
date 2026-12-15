@@ -1,0 +1,17 @@
+**
+!package.json
+!package-lock.json
+!tsconfig.base.json
+!apps/
+!apps/web/
+!apps/web/**
+!apps/server/
+!apps/server/**
+**/node_modules
+**/dist
+**/*.sqlite
+**/*.sqlite-*
+**/*.db
+**/*.db-*
+**/.env
+**/.env.*

@@ -1,5 +1,93 @@
 # C · AI 辅助开发记录
 
-当前尚无实际开发记录。工程基准由 ChatGPT 根据团队确认设计生成，不代表成员 C 已执行编码、测试或人工修改。
+## C-INIT-01～05 · 2026-12-10
 
-后续每个实质性任务按 `docs/templates/AI_DEV_LOG_TEMPLATE.md` 追加真实记录：任务ID/目标、AI使用方式及Prompt摘要、生成内容、人工参与、实际命令与结果、文件/Issue/PR、限制。禁止上传私人聊天与密钥、禁止编造。
+- 目标：验证 M0 的浏览器本地持久化、后端 Schema 校验、SQLite 迁移及 Linux 容器运行，并准备本地存档契约评审。
+- AI 工具与使用方式：Codex 阅读工程基准，编写团队仓库外的独立原型和测试，运行验证并整理评审材料。
+- 指令摘要：独立验证原型，沿用成员 C 的 C-wyf 分支接入团队工程，提交及上传须另行授权。
+- AI 生成内容：Dexie 浏览器读写演示及自动化测试；Fastify/TypeBox 应用及测试；Drizzle 临时库迁移及测试；最小 Dockerfile；本地存档契约评审稿与验收用例。
+- 人工参与：成员 C 确认独立原型工作并报告已发出存档契约评审稿。人工功能验收未记录。
+- C-INIT-03：在原型目录执行 npm test。1 项通过。用真实 Edge 验证刷新及关页重开后记录一致。Dexie 4.4.7。
+- C-INIT-01/02/05：在独立后端原型目录执行 npm run db:generate、npm run typecheck 和 npm test。Windows Node 24.11.1 下生成迁移、类型检查通过、4 项测试通过。原型使用 Fastify 5.12.8、TypeBox 1.4.8、Drizzle ORM 0.45.4、Drizzle Kit 0.31.11、better-sqlite3 13.2.0 和 TypeScript 6.0.3。
+- 容器验证：Docker Hub 直连超时后，使用 Amazon ECR Public 的 Node 24 Bookworm 镜像副本成功构建。Linux 镜像内类型检查及 4 项测试通过，启动容器后从本机请求 GET /api/v1/health 返回 HTTP 200 和 status: ok。容器 Node 24.24.0，验证后已停止。
+- 兼容性和审计：Drizzle 第三方声明报错，独立原型开启 skipLibCheck，保留 strict 源码检查。通过 npm 官方注册表执行 npm audit 得到 4 项中等告警，npm audit --omit=dev 为 0 项。公告涉及 esbuild 开发服务器，原型未启动该服务。未采用会降级 Drizzle Kit 的自动修复建议。
+- 仓库变更：本轮更新 C 的 Handoff 和本记录。正式原型代码尚未接入团队工程，未运行团队构建或集成测试，未创建 C 的 PR。
+- 待完成：对齐工程底座及锁文件；收敛 C-INIT-04 评审；接入后复跑团队检查与依赖审计。
+
+## C-INIT-01/02/03/05 · Workspace 接入预演 · 2026-12-10
+
+- 目标与范围：按成员 C 授权，在团队仓库外基于 A-cyc d0aa06f 预演接入；团队分支仅同步共享记录。
+- Dexie：将独立原型接入 Web Workspace。使用 Node 24.22.3 执行 lint、format:check、typecheck、Vitest 与 Vite build，均通过；真实 Edge 对构建产物的刷新与关页重开测试通过。Node 24.11.1 安装时 jsdom 发出版本警告。
+- 后端：在独立快照中新增 @campus-tales/server Workspace，复用根 TypeScript 配置并增加服务端脚本。原根 Vitest 会误收集 node:test 文件；预演用限定 Web 范围的 test:web 与独立 test:server，再由根 test 依次调用两者。
+- 实际执行：Linux Docker 使用 npm 11.21.3 完成统一锁文件的 npm ci。执行 server 的 db:generate、两端类型检查、根 test（Web 1 项、server 4 项）、Web build 均通过。迁移生成检查无变更，应用迁移与重开读回由 server 测试验证。
+- 运行验证：多阶段镜像的运行阶段用 npm ci --omit=dev --workspace @campus-tales/server，安装报告 0 项告警，完整依赖构建阶段仍报告此前的 4 项中等告警。实际容器健康接口返回 200、SQLite 查询成功，确认 Drizzle Kit 未安装，测试后停止容器。
+- Windows 阻塞：npm 11.6.2 生成锁后 npm ci 报 esbuild 版本不一致；用 npm 11.21.3 重生成后，Linux 通过，但 Windows Node 24.22.3 的 npm ci 在 better-sqlite3 的 node-gyp 阶段因缺少 VC++ toolset 失败。没有调整系统工具链。
+- 边界：此预演的 Web、server 接入在各自独立快照中验证。锁文件、根脚本、Dockerfile 和原型代码尚未进入 C-wyf；正式接入待底座就绪，并与 A 对齐 Node/npm 和测试配置。没有创建 PR 或部署。
+
+## C-INIT-01/02/03/05、C-P0-03～08 · 联合预演与本地数据保护 · 2026-12-10
+
+- 目标与范围：基于 A 的快照验证前后端共享锁文件，并在仓库外验证本地存档事务、导入导出、迁移与设置。成员 C 授权执行五项验证和工程记录整理。
+- 联合验证：Linux Docker 的 npm ci、db:generate、两端类型检查、根 npm test（Web 1 项、server 4 项）和 Web build 均通过。verify-joint.ps1 验证真实 Edge 的刷新与关页重开、HTTP 200 和 SQLite。运行镜像只装 server 运行依赖，安装报告 0 项告警，完整开发依赖仍有 4 项中等告警。
+- 数据保护验证：执行 node --test repository.test.mjs，真实 Microsoft Edge 8 项通过、0 项失败。测试主动中止 IndexedDB 事务，验证原档及版本保留、重试成功。并发更新与删除只有一个成功。JSON 测试覆盖往返、语法错误、字段缺失、非法数值、未来版本、大小超限和同 ID 冲突。迁移失败后原档仍可读，成功时保留旧档备份，迁移后刷新可读。设置可跨刷新恢复，损坏时回退默认值。
+- 产出与限制：原型代码和测试留在团队仓库外；只更新了 C 的 Handoff 与本记录。测试格式、导入上限和默认设置仅用于验证。共享接口、App 接入、正式配置及 Windows 原生复验仍待完成。
+
+## C-P0-01～03 · M1 存档闭环预演 · 2026-12-10
+
+- 目标：复用 Dexie 仓储验证完整测试快照与保存失败处理。成员 C 授权独立预演。
+- 实现：在仓库外添加测试快照、模拟 App 协调、课程结算与场景准备。Dexie 与 IndexedDB 为真实实现；快照校验仅覆盖预演结构。
+- 验证：真实 Edge 执行 node --test m1.test.mjs，4 项通过、0 项失败。模拟事务中止后确认旧档仍可读取，重试仅写入，共 1 次结算和 2 次保存尝试；刷新恢复时不重新结算。另验证坏档及场景准备失败保留当前会话和原记录。
+- 仓库范围：只更新 C 的 Handoff 与本记录。未接入正式 App、共享 Schema、真实课程结算或小游戏，未运行 M1 正式验收。
+
+## C-P0-06/08 · 关页边界与存档 ID 预演 · 2026-12-10
+
+- 原型与验证：扩展仓库外的 M1 Edge 测试。使用 Dexie 测试钩子让事务在写入后、提交前保持打开，并关闭标签页。重开后读回旧档；在提交成功后关页的对照用例读回完整新档。
+- 同名存档用例：删除旧档，再用新 UUID 创建同名档。旧标签页使用原 ID 和版本更新或删除均收到 SAVE_NOT_FOUND，新档和列表保持正确。
+- 实际结果：node --test m1.test.mjs 共 7 项通过、0 项失败。仓库内只同步 C 的工程记录。测试覆盖关标签页的受控提交边界；正式存档 ID 策略和 M1 联调仍待确认。
+
+## C-INIT-03 · 最新团队底座接入复验 · 2026-12-11
+
+- 按成员 C 授权快进本地 C-wyf 到 bdd8cd7，保留既有未提交记录。另在仓库外的快照添加独立 Dexie 原型页面及 Dexie 4.4.7。
+- 实际执行 npm ci、lint、format:check、typecheck、test、build，均通过，Vitest 29 项。浏览器测试 node --test browser-check.mjs 通过 1 项，覆盖真实 Edge 在 Vite 开发服务器中的保存、刷新与关页重开。首轮检查发现独立测试脚本的 URL 全局变量触发 lint，显式导入后复验通过。
+- 待 A 确认 Web Workspace 和根锁文件变更。原型与依赖修改保留于独立副本；团队仓库本轮只更新 C 工程记录，无提交、上传或 PR。
+
+## C-INIT-03 · 本地接入 · 2026-12-11
+
+- 成员 C 确认先在本地接入，Web 依赖与根锁文件随 PR 交给 A 审查。
+- 实际执行 npm ci、lint、format:check、typecheck、test、build 均通过，Vitest 29 项。以仓库外的浏览器测试驱动本地 C-wyf 的开发原型页面，真实 Edge 1 项通过，覆盖写入、刷新和关闭标签页再打开。
+- 新增 infrastructure 原型静态页面与读写模块，修改 Web Workspace 依赖及对应根锁文件。原型使用测试记录，正式本地存档仓储及契约另行实现。
+
+- 共享记录检查当前报告 3 个新增原型文件未跟踪。尚未暂存，提交前需按仓库流程复查。
+
+## C-INIT-01/02/04/05 · 合并送审准备 · 2026-12-11
+
+- 接入 apps/server Workspace、TypeBox 请求校验、Drizzle 迁移及多阶段 Dockerfile；原型代码与测试使用独立 SQLite 临时库。根 scripts 调用 Web Vitest 和 server node:test，未改其他成员源代码。
+- Linux Docker 使用根锁文件 npm ci，Web/server 类型检查、迁移生成检查、Web build、根 npm test 均通过（Web 29、server 4）。临时容器 HTTP 200，运行阶段 SQLite 查询成功后已停止。构建阶段仍报告 4 项开发依赖中等告警，服务端运行依赖 0 项告警。工作区 ESLint 与前后端源码格式检查通过。真实 Edge 复验开发原型刷新与重开 1 项通过。
+- 依据 A/B/D 反馈，在 C Handoff 汇总 C-INIT-04 契约候选及待决项；未修改正式共享签名或 Schema。待 A 审查根脚本、依赖与锁文件。Windows 原生干净安装限制仍按此前记录，联合复验采用 Linux Docker。
+
+## C-P0-01～03 · 本地仓储候选 · 2026-12-11
+
+- 成员 C 确认可先按 A/B/D 已反馈的边界开发。新增本地仓储和候选结构校验，使用测试快照，未修改公共 contracts 或其他成员模块。
+- 执行 lint、format:check、typecheck、test:web 和 build，均通过，Web 29 项。仓库外的 local-repository-check.mjs 使用真实 Edge 和 IndexedDB 验证 CRUD、两标签并发、旧版本更新及删除保护、刷新恢复、非法数据、未知版本、坏档读取和已删除 ID 不可复用，1 项集成场景通过。浏览器测试未纳入根测试入口。
+- 生命周期边界：候选库保留删除 ID 防止复用；无自动迁移或修复坏档。仍需冻结正式 Schema，并由 App 接入和联调真实快照。未暂存、提交或上传。
+
+
+## C-INIT-04 · 存档契约送审稿 · 2026-12-11
+
+- 依据 A/B/D 反馈和模块所有权，在 C Handoff 收敛 SaveData 外层、App 候选签名、界面状态、首次建档默认值及本地 CAS 边界。补齐挑战检查点未提交、提交结果不明、技术启动失败及结算后关页的处理方案。
+- 本轮仅调整 C 的设计记录。技术启动失败暂按中断处理，持久化凭据待 App/C 定义。实际快照字段、正式 Schema 和真实联调仍由对应模块交付。运行 `git diff --check` 作文档差异检查。
+
+## C-P0-04 · 本地 JSON 备份候选 · 2026-12-11
+
+- 实现导出与新档导入，复用本地仓储结构校验和创建事务。备份文件暂限 1 MiB，测试覆盖超限、坏 JSON、未来版本、领域拒绝及 ID 冲突。
+- Web TypeScript、Prettier、infrastructure ESLint 和 Vite 构建通过；Web Vitest 共 32 项通过，新增备份测试 3 项使用仓储及领域校验替身。仓库外真实 IndexedDB 往返测试尝试运行，Edge 未能启动，未执行用例断言。App/UI 接入与真实领域校验待联调。
+
+## C-P0-05～08 · 本地仓储收尾 · 2026-12-11
+
+- 增加事务化迁移备份与设置仓储。新增 fake-indexeddb 测试依赖及仓储、设置回归用例，未修改共享契约和其他模块。旧版转换器和设置默认值由调用方注入。
+- 根 npm test 通过（Web 38、server 4）；Web/server TypeScript、Web 格式检查、ESLint 与 Web build 通过。仓库外 Edge 实跑当前源码的本地仓储和备份往返用例，共 2 项通过。真实 Edge 场景使用测试快照，未覆盖 App/课堂正式联调。
+
+## C-INIT-01～05 · M0 送审自查 · 2026-12-11
+
+- 整理 M0 原型与 P0 仓储候选的审查范围。核对共享工程记录已受 Git 跟踪且未被忽略，并准备使用临时索引模拟提交文件清单。
+- 临时索引范围共 27 个文件，`check-shared-docs.mjs` 与暂存差异检查通过，实际索引未变。已只读核对远程 main 与 C-wyf。
+- Linux Docker 使用现有锁文件重新干净安装并构建通过，Drizzle 无额外迁移，Web 38 项、server 4 项通过。临时运行容器通过 HTTP 200 和 SQLite 查询，容器已退出并自动移除。构建依赖仍报 4 项中等告警，运行依赖审计为 0。
