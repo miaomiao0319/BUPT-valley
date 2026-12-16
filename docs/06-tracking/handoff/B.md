@@ -46,3 +46,18 @@
 - 事件发布与状态提交的原子性在 B 的 command 层实现，本 PR 不含。
 - PR #6 走非作者评审后合并才标 Done。
 - B-P0-01/02、04/05/06/07、08/09/10/12 尚未实现；按 V1.1 与已确认的时间/课程/存档规则推进。
+## B-P0-03 PR #6 复核记录（2026-12-16）
+
+- 根据 C 的复核意见，完成最新 main 同步及工程记录路径核对。
+- AI Development Log 使用仓库规定路径 docs/06-tracking/AI_DEV_LOG/B.md。
+- 时钟代码经 C 复核，暂未发现阻塞性问题。
+- Clock 独立测试：14/14 PASS。
+- Prettier：PASS。
+- ESLint：PASS。
+- TypeScript typecheck：PASS。
+- Web Vitest：38 项通过。
+- Server Tests：4 项通过。
+- Production Build：PASS。
+- Shared Docs：PASS，0 errors，0 warnings。
+- GameClock 公共契约范围和 fractionalMinute 快照持久化留待正式联调。
+- 当前状态：等待 C 最终复验及 PR #6 合并。
