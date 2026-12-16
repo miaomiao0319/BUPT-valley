@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { classic2048, createSession, seededRandom, type Direction } from './game2048';
 import { createRunnerSession, DEFAULT_RUNNER_CONFIG, seededRandom as runnerRandom } from './runner';
 import './Game.css';
@@ -8,7 +8,24 @@ export type Result = {
   outcome: 'success' | 'failure';
   status: 'completed' | 'timeout' | 'aborted' | 'error';
   elapsedMs: number;
+  score: number;
 };
+export type GameProgress = Pick<Result, 'score' | 'elapsedMs'>;
+export interface GameRuntime {
+  readProgress(): GameProgress;
+  stop(result: Result): void;
+}
+export type GameActivity = 'running' | 'paused' | 'finished';
+
+export function resultMessage(kind: '2048' | 'runner', result: Result) {
+  if (result.status === 'aborted') return '挑战已退出。';
+  if (result.status === 'error') return '挑战因技术异常结束。';
+  if (kind === '2048')
+    return result.outcome === 'success'
+      ? '挑战成功，已合成目标方块。'
+      : '挑战失败，已无可移动的方块。';
+  return result.outcome === 'success' ? '挑战成功，已坚持至计时结束。' : '挑战失败，碰到障碍物。';
+}
 export type Options = {
   seed: number;
   target: number;
@@ -64,10 +81,18 @@ export function Game({
   kind,
   options,
   finish,
+  externalPaused = false,
+  challengeId,
+  registerRuntime,
+  onActivityChange,
 }: {
   kind: '2048' | 'runner';
   options: Options;
   finish: (r: Result) => void;
+  externalPaused?: boolean;
+  challengeId?: string;
+  registerRuntime?: (challengeId: string, runtime: GameRuntime) => () => void;
+  onActivityChange?: (activity: GameActivity) => void;
 }) {
   const [fixedOptions] = useState(() => ({ ...options }));
   const optionsSnapshot = fixedOptions;
@@ -98,34 +123,76 @@ export function Game({
   const container = useRef<HTMLElement>(null);
   const pausedBeforeConfirm = useRef(false);
   const lostFocus = useRef(false);
-  const elapsed = useRef(0);
+  const progress = useRef<GameProgress>({ score: 0, elapsedMs: 0 });
+  const clockStart = useRef<number | null>(null);
   const last = useRef<number | null>(null);
   const ended = useRef(false);
   const finishRef = useRef(finish);
-  useEffect(() => {
+  useLayoutEffect(() => {
     finishRef.current = finish;
   }, [finish]);
+  const blocked = paused || confirm || externalPaused;
+  const runtime = useMemo<GameRuntime>(
+    () => ({
+      readProgress() {
+        const activeMs =
+          clockStart.current === null ? 0 : Math.max(0, performance.now() - clockStart.current);
+        return { score: progress.current.score, elapsedMs: progress.current.elapsedMs + activeMs };
+      },
+      stop(value) {
+        ended.current = true;
+        clockStart.current = null;
+        progress.current = { score: value.score, elapsedMs: value.elapsedMs };
+        if (value.status === 'aborted' || value.status === 'error') {
+          game?.abort();
+          runner?.abort();
+        }
+        setResult(value);
+      },
+    }),
+    [game, runner],
+  );
+  useLayoutEffect(() => {
+    if (challengeId) return registerRuntime?.(challengeId, runtime);
+  }, [challengeId, registerRuntime, runtime]);
+  useLayoutEffect(() => {
+    if (!game || blocked || ended.current) return;
+    clockStart.current = performance.now();
+    return () => {
+      progress.current = runtime.readProgress();
+      clockStart.current = null;
+    };
+  }, [game, blocked, result, runtime]);
+  const end = useCallback(
+    (status: Result['status'], outcome: Result['outcome']) => {
+      if (ended.current) return;
+      const value = { status, outcome, ...runtime.readProgress() };
+      runtime.stop(value);
+      finishRef.current(value);
+    },
+    [runtime],
+  );
+  const activity = result ? 'finished' : blocked ? 'paused' : 'running';
+  useEffect(() => onActivityChange?.(activity), [activity, onActivityChange]);
   useEffect(() => {
     container.current?.focus({ preventScroll: true });
   }, []);
   useEffect(() => {
+    last.current = null;
+    if (ended.current) return;
+    if (blocked) {
+      runner?.pause();
+      runner?.keyUp();
+    } else runner?.resume();
+  }, [blocked, runner]);
+  useEffect(() => {
     let frame = 0;
     let active = true;
     if (result) return;
-    function end(status: Result['status'], outcome: Result['outcome']) {
-      if (ended.current || !active) return;
-      ended.current = true;
-      const r = {
-        status,
-        outcome,
-        elapsedMs: runner ? runner.snapshot().elapsed * 1000 : elapsed.current,
-      };
-      setResult(r);
-      finishRef.current(r);
-    }
     function updateBoard() {
       const s = game?.snapshot();
       if (!s) return;
+      progress.current.score = s.score;
       setBoard(s);
       if (s.status === 'won') end('completed', 'success');
       else if (s.status === 'lost') end('completed', 'failure');
@@ -141,7 +208,7 @@ export function Game({
       runner?.keyUp();
     }
     function keydown(e: KeyboardEvent) {
-      if (ended.current || paused || confirm) return;
+      if (ended.current || blocked) return;
       if (
         !container.current?.contains(document.activeElement) ||
         e.target instanceof HTMLButtonElement ||
@@ -176,12 +243,13 @@ export function Game({
     if (session.error) end('error', 'failure');
     function tick(now: number) {
       if (!active || ended.current) return;
-      if (!paused && !confirm) {
+      if (!blocked) {
         const dt = last.current === null ? 0 : Math.max(0, (now - last.current) / 1000);
         last.current = now;
         try {
           if (runner) {
             const s = runner.update(dt);
+            progress.current = { score: s.passed, elapsedMs: s.elapsed * 1000 };
             setSnapshot(s);
             const ctx = canvas.current?.getContext('2d');
             if (ctx) {
@@ -211,19 +279,19 @@ export function Game({
             }
             if (s.status === 'won') end('timeout', 'success');
             else if (s.status === 'collided') end('completed', 'failure');
-          } else elapsed.current += dt * 1000;
+          }
         } catch {
           end('error', 'failure');
         }
       } else last.current = null;
-      if (!ended.current && !paused && !confirm) frame = requestAnimationFrame(tick);
+      if (!ended.current && !blocked && runner) frame = requestAnimationFrame(tick);
     }
     window.addEventListener('keydown', keydown);
     window.addEventListener('keyup', keyup);
     window.addEventListener('blur', blur);
     document.addEventListener('visibilitychange', visibility);
     updateBoard();
-    if (!paused && !confirm && !ended.current) frame = requestAnimationFrame(tick);
+    if (runner && !blocked && !ended.current) frame = requestAnimationFrame(tick);
     return () => {
       active = false;
       cancelAnimationFrame(frame);
@@ -233,29 +301,12 @@ export function Game({
       document.removeEventListener('visibilitychange', visibility);
       last.current = null;
     };
-  }, [game, runner, paused, confirm, optionsSnapshot, result, session.error]);
+  }, [game, runner, blocked, optionsSnapshot, result, session.error, end]);
   function toggle() {
+    if (ended.current || externalPaused || confirm) return;
     last.current = null;
-    if (paused) runner?.resume();
-    else {
-      runner?.pause();
-      runner?.keyUp();
-    }
     setPaused(!paused);
     container.current?.focus();
-  }
-  function exit() {
-    if (ended.current) return;
-    game?.abort();
-    runner?.abort();
-    ended.current = true;
-    const r: Result = {
-      outcome: 'failure',
-      status: 'aborted',
-      elapsedMs: runner ? runner.snapshot().elapsed * 1000 : elapsed.current,
-    };
-    setResult(r);
-    finishRef.current(r);
   }
   function focusPlayArea(event: React.PointerEvent<HTMLElement>) {
     const control =
@@ -314,22 +365,10 @@ export function Game({
         </>
       )}
       {result ? (
-        <p role="status">
-          {result.status === 'aborted'
-            ? '挑战已退出。'
-            : result.status === 'error'
-              ? '挑战因技术异常结束。'
-              : kind === '2048'
-                ? result.outcome === 'success'
-                  ? '挑战成功，已合成目标方块。'
-                  : '挑战失败，已无可移动的方块。'
-                : result.outcome === 'success'
-                  ? '挑战成功，已坚持至计时结束。'
-                  : '挑战失败，碰到障碍物。'}
-        </p>
+        <p role="status">{resultMessage(kind, result)}</p>
       ) : (
         <>
-          <button disabled={confirm} onClick={toggle}>
+          <button disabled={confirm || externalPaused} onClick={toggle}>
             {paused ? '继续' : '暂停'}
           </button>
           <button
@@ -348,12 +387,11 @@ export function Game({
           {confirm && (
             <div role="dialog" aria-label="确认退出">
               <p>确认退出？退出视为失败。</p>
-              <button onClick={exit}>确认退出</button>
+              <button onClick={() => end('aborted', 'failure')}>确认退出</button>
               <button
                 onClick={() => {
                   setConfirm(false);
                   if (!pausedBeforeConfirm.current && !lostFocus.current) {
-                    runner?.resume();
                     last.current = null;
                     setPaused(false);
                   }

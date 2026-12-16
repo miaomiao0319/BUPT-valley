@@ -2,12 +2,16 @@
 
 - 负责人：D（真实 GitHub 账号 TBD）
 - 职责：UI与小游戏
-- 当前阶段：2048 与跑酷独立 UI 已由成员 D 人工验收；PR #5 指针焦点已扩展至整个游戏区域，成员 D 报告四项浏览器人工验收全部通过。
-- 当前任务/PR：D-P0-08 / D-P0-09，PR #5；独立修复分支 fix/pr5-pointer-focus，基于 576cc7f。
+- 当前阶段：PR #5 已合并，D-P0-07 MiniGameManager 联合验证及独立交付进行中。
+- 当前任务：D-P0-07 MiniGameManager，分支 D-llf，基于最新 main。
 - 最近更新：2026-12-15
 
 ## 当前可用功能
 2048 和跑酷具备纯规则、独立 UI、暂停及退出处理。用户此前报告两款游戏的九项浏览器人工验收通过。PR #5 指针焦点修复已由成员 D 完成浏览器人工验收，四项全部通过。正式公共契约与完整 P0 集成验收待完成。
+
+Manager 初始化后等待 start。Host 以 challengeId 挂载真实 Game。App 暂停与玩家、失焦或退出确认造成的暂停分别生效。2048 回传累计合并分和活动毫秒，跑酷回传通过的障碍数和模拟毫秒。
+
+App 可在 start 后立即 abort。挂载前中止同步回传 failure/aborted、0 分、0 毫秒。已挂载时从当前运行实例读取进度。外层应先 abort 再卸载需要结算的挑战；单纯释放时调用 dispose。意外卸载保存进度，同一微任务检查点前仅允许原实例重新注册（React Strict Mode）。真实卸载和非法结果按 failure/error 结束一次，下一局使用新的 challengeId。
 
 ## 公开接口
 设计基准见 UI_GUIDELINES、UI_INTERFACE、MINIGAME_INTERFACE、APPLICATION_INTERFACE、GAMEPLAY_INTERFACE、INTEGRATION_PLAN；实际代码/Schema 未冻结，M0 联合完成。
@@ -24,15 +28,22 @@ A 的 React/Vite 底座已合并至 main 并同步到 D-llf；测试使用 Vites
 
 本机 Node v24.24.0、npm 11.21.3。npm test 40 项通过，typecheck、lint、format:check、build、shared-docs、pr-docs、contract-changes 与 git diff --check 通过。PR Docs 和 Contract Changes 脚本基于已提交 HEAD，未覆盖本轮未提交修复；实际代码与文档差异另已核对。浏览器对指针默认焦点的复验由用户进行。
 
-跟进事项包括跑酷渲染节流、确认框可访问性、CSS 与 CI；2048 RAF 及挑战独立挂载已在本地 MiniGameManager 批次处理。该批次仍待正式接口及系统联调，PR #5 合并后需同步本次焦点修复。
+跟进事项包括跑酷渲染节流、确认框可访问性、CSS 与 CI；2048 RAF 及挑战独立挂载已在本地 MiniGameManager 批次处理。该批次仍待正式接口及系统联调，PR #5 焦点修复已在本轮同步。
 
 ## PR #5 二次复审修复（2026-12-15）
 
 基于远程 D-llf 的 a0d0f14，将指针焦点处理扩展到游戏 section。按钮等交互控件及退出确认保留焦点处理。新增标题、积分、操作提示、容器和按钮子元素测试。本机 npm test 共 45 项通过。成员 D 本人报告最新版 PR #5 的四项浏览器人工验收全部通过，未提供各项独立描述。
 
-跑酷渲染节流、确认框可访问性、CSS 和 CI 留作后续；2048 空转 RAF 已在本地 MiniGameManager 批次处理。PR #5 合并后需同步本次焦点修复。
+跑酷渲染节流、确认框可访问性、CSS 和 CI 留作后续；2048 空转 RAF 已在本地 MiniGameManager 批次处理。PR #5 焦点修复已在本轮同步。
+
+A 的 React/Vite 底座和 Vitest 可用。当前联调工具模拟 App 命令。正式共享 Schema、A 的模式与输入接入、B 的奖励结算和 C 的存档联调待协调。
 
 ## 验证
+2026-12-14，D-P0-07 本机 51 项 Vitest 全过。真实组件测试验证 2048 单步合并 32 分和跑酷越过 1 个障碍，包含暂停中止、意外卸载、Strict Mode、快速换局、非法结果与资源释放。类型、Lint、格式、主入口构建和 Git 空白检查通过。独立预览及四个模块在本机 Vite 返回 HTTP 200，地址为 `http://localhost:5173/src/minigames/manager-preview.html`。
+
+同日，成员 D 在浏览器亲自验证了 7 项交互。2048 初始化后等待正式启动，启动后可操作，中止结果保留实际非零积分与正确的会话编号。跑酷组合暂停符合预期，恢复后倒计时正常接续。释放会话后游戏界面消失且无新增结算，重新初始化会获得新编号并重置游戏状态。逐项结果见 [D 的 AI Development Log](../AI_DEV_LOG/D.md)。
+
+### 前期验证记录
 `node --test apps/web/src/minigames/game2048.test.ts`：10 项通过（Node v24.14.1）；本机未进行 TypeScript 类型检查、UI 或集成测试。用户报告独立环境中上一版本 9 项测试和严格类型检查通过。
 
 本机 Node v24.14.1 联合运行 `node --test apps/web/src/minigames/game2048.test.ts apps/web/src/minigames/runner.test.ts`：28 项通过。用户报告 GPT 独立环境 Linux x86_64、Node v22.16.0、TypeScript 5.8.3、@types/node 25.1.0：2048 10 项通过及核心严格类型检查通过；跑酷 18 项及代码和测试联合严格类型检查通过，另有 225 组终点和六组顶部接触测试通过。上述独立结果并非本机执行。
@@ -43,7 +54,10 @@ A 的 React/Vite 底座已合并至 main 并同步到 D-llf；测试使用 Vites
 2048 无时限与公共 durationSeconds 表达、结果中明确胜负、跑酷正常到时成功语义及成功/失败奖励映射，待 A/B/D 联合确认；未修改公共契约。
 
 ## 未完成及下一步
-PR #5 合并后将焦点修复同步到本地 MiniGameManager 版本，再进行正式接口集成。跑酷随机异常可能保留未处理时间，UI 捕获技术异常后必须终止该挑战。Issue 状态未核实。
+核对正式身份字段、难度映射与中止和异常表现的契约语义，再接入 App、奖励与存档。跑酷随机异常后终止当前挑战。Issue 状态未核实。
+
+## 历史阶段记录
+
 
 2026-12-12：新增 D 内部试玩页面和两款游戏界面原型，尚未进行浏览器人工验收或组件生命周期自动化测试；试玩结果为内部类型，未接入正式业务契约。
 
@@ -57,4 +71,39 @@ PR #5 合并后将焦点修复同步到本地 MiniGameManager 版本，再进行
 
 根据人工试玩反馈，2048 已分别展示积分、最大方块与目标方块，游戏结束采用中文提示；开发者原始 JSON 保留。新文案待用户浏览器复核。
 
+MiniGameManager 原型进行中：D 内部控制器和 React Host 已连接，支持外部启动、暂停、恢复、中止和卸载，结果从纯逻辑快照读取 score。尚未进行浏览器验收，非零 score 及全部生命周期组合仍需补充测试；共享 Schema 尚未实现，需 A/B/C 确认正式字段、异常/中止 score 和难度映射。
+
+后续修复增加结果组合校验、状态版本通知、监听器异常隔离及外部暂停保护；本机 41 项测试通过。管理器在未挂载 Host 时 abort 仍可能停留 aborting，真实非零 score、快速会话切换、完整暂停组合和资源清理仍未充分验证，当前不应作为完成的联调接口。
+
 用户报告最新版浏览器人工验收九项全部通过：三项指标及动态目标、2048 胜负、暂停退出取消、跑酷胜负、两游戏失焦暂停恢复退出及 100% 缩放下画面完整性。GPT 独立静态复核认可最新版 Game.tsx 和 Game.test.tsx，以上均为用户转述。本机此前自动测试 38 项通过及工程检查通过；非阻塞的长按重复事件独立断言、监听器数量与完整 Strict Mode 覆盖仍待联调补充。MiniGameManager 每次挑战须以唯一 challengeId 重新挂载，score、正式结果、奖励和存档适配尚未完成。
+
+## 2026-12-15 · D-P0-07 最终交付更新
+
+### 当前状态
+
+- PR #5 已正式合并至 main。
+- MiniGameManager 已同步 main（31ae7f2），完成冲突处理及最新焦点修复适配。
+- 全项目自动化测试、类型检查、Lint、格式检查、Build 和工程文档检查均通过。
+- 成员 D 本人完成同步后的7项浏览器回归验收，全部通过。
+- 本轮9个开发文件已准备提交独立 PR。
+- MiniGameManager 备份与校园 UI 草稿继续保留。
+
+### 已交付能力
+
+- 2048和跑酷的统一初始化、启动、暂停、恢复、中止与释放。
+- 基于唯一 challengeId 的独立游戏会话。
+- App 外部暂停与游戏内部暂停协调。
+- 真实 score、elapsedMs、胜负结果及挑战身份回传。
+- 同步中止、技术异常、意外卸载及重复回调保护。
+- React Strict Mode、连续挑战与资源清理。
+- 完整保留 PR #5 的容器焦点恢复及输入隔离能力。
+
+### 联调预览
+
+http://localhost:5173/src/minigames/manager-preview.html
+
+### 后续任务
+
+D-P0-07 独立实现及验收完成，等待 PR 审核。正式共享契约适配、A 的 App 接入、B 的奖励结算和 C 的存档联调仍待开展。
+
+下一阶段恢复校园 UI 草稿，优先完成校园 HUD、课程表与学习进度界面。

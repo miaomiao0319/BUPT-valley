@@ -73,6 +73,18 @@
 
 - 用户报告本人浏览器验收九项全部通过：2048 三项指标、目标 16 动态文案、2048 胜负、暂停退出取消、跑酷碰撞及计时成功、两游戏失焦暂停恢复退出、100% 缩放下画面及按钮完整。
 - 用户报告 GPT 对最新版 Game.tsx 和 Game.test.tsx 的独立静态复核认可修改；本机此前 `npm test` 38 项通过，typecheck、lint、format:check、build、shared-docs、pr-docs 和 contract-changes 通过。人工和 GPT 结果均为用户转述。
+
+### MiniGameManager 原型（进行中）
+
+- 新增 D 内部控制器原型和状态测试；无正式 Schema，未修改公共契约。Host、abort、真实 score、预览和完整生命周期尚未实现。
+- 本机 `npm test` 39 项通过，typecheck 和 lint 通过；未声称正式接口或业务联调完成。
+
+### 管理器 Host 与预览（进行中）
+
+- 增加 D 内部状态订阅、Host、外部暂停及中止、真实快照 score 与独立预览。初始化失败无有效表现时内部约定 score 为 0，正式语义待确认。
+- 本机 `npm test` 40 项、typecheck、lint、format:check、build 通过。未进行浏览器验收或验证所有非零 score/生命周期组合；主入口构建不验证独立预览页。
+
+- 后续加入结果组合检查、状态版本通知和监听器异常隔离，修复外部暂停时取消退出可恢复 runner 的问题。本机 `npm test` 41 项通过；typecheck、lint、format:check、build 通过；shared-docs 因 6 个新文件未跟踪失败，pr-docs、contract-changes 通过。Host 未挂载时 abort 可能停留 aborting；浏览器验收、非零真实 score 和完整暂停/清理组合尚未完成。
 - 长按重复事件独立断言、监听器数量和完整 Strict Mode 覆盖留待联调；正式 MiniGameManager 使用唯一 challengeId 重新挂载每局，score、奖励与存档适配尚未完成。
 
 ### 2026-12-15 · PR #5 棋盘与 Canvas 指针焦点修复
@@ -91,3 +103,50 @@
 
 - 成员 D 本人报告，最新版 PR #5 的四项浏览器人工验收全部通过。用户未提供各项独立描述，记录按其反馈的验收范围与结果保留。
 - 本次仅补充工程记录；此前本机 45 项自动化测试和工程检查的结果保持独立记录。PR #5 合并后需将焦点修复同步到本地 MiniGameManager 版本。
+### 2026-12-14 · D-P0-07 运行实例中止与联合验证
+
+- 根据成员 D 转述的 GPT 静态复核，处理 Host 缺席时中止挂起的问题。Game 注册当前挑战的进度读取与停止方法，Manager 同步提交一次结果。卸载保存最后有效进度，注册令牌和代际检查区分 Strict Mode 重放、真实卸载与过期回调。非法结果走技术异常路径。dispose 释放资源，无结算通知。
+- 开发预览分别显示 App 控制状态和游戏实际状态。鼠标点击 App 暂停、恢复保持游戏焦点，键盘移出或窗口失焦仍触发游戏暂停。管理员解除外部暂停后，玩家原有暂停继续生效。
+- 本机 Windows、Node v24.24.0、npm 11.21.3。全项目 `npm test` 6 个文件，51 项通过、0 项失败（原 41 项场景加 10 项，原非法结果测试按新约定验证 error 终局）。联合测试使用真实 Game、确定性输入和受控时钟，对比纯逻辑最终快照；覆盖非零分、未挂载中止、非预期卸载、快速换局、组合暂停、Strict Mode 和释放。
+- 初次 ESLint 指出 Host 手工 memo 化问题，已改用稳定的注册方法。最终 `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`、`git diff --check` 均退出 0。PR Docs 和 Contract Changes（`--base origin/main`）退出 0，范围是已提交的比较。shared-docs 退出 1，6 errors、0 warnings。以下文件均在 `apps/web/src/minigames/` 下，待人工暂存：`MiniGameHost.test.tsx`、`MiniGameHost.tsx`、`MiniGameManager.test.ts`、`MiniGameManager.ts`、`manager-preview.html`、`manager-preview.tsx`。
+- 已有 Vite 进程占用本项目开发锁，额外启动 5187 退出 1。复用现有 5173 服务验证预览 HTML、预览 TSX、Host、Manager 和 Game 五项资源，均 HTTP 200 且含本轮入口或实现标识。管理器浏览器人工验收待成员 D 进行。早先两款小游戏九项人工验收由成员 D 报告。正式 Schema 与 A/B/C 的业务联调尚待完成。
+
+### 2026-12-14 · D-P0-07 管理器预览浏览器人工验收
+
+成员 D 本人在管理器预览页面操作并反馈以下 7 项全部通过。此前 51 项 Vitest 结果记录于上一节，本次仅补录人工验收。
+
+| 验收操作 | 浏览器实际表现 | 结果 |
+| --- | --- | --- |
+| 初始化 2048 | 正式启动前没有出现棋盘 | 通过 |
+| 正式启动 2048 | 棋盘可正常操作 | 通过 |
+| 取得积分后中止 2048 | 返回实际非零积分及本局正确的会话编号 | 通过 |
+| 跑酷中组合使用游戏内暂停和 App 暂停 | App 恢复后仍保留玩家原有暂停 | 通过 |
+| 继续跑酷 | 倒计时从暂停处正常接续 | 通过 |
+| 释放当前会话 | 游戏界面消失，无新增结算 | 通过 |
+| 重新初始化 | 会话编号更新，游戏状态重置 | 通过 |
+
+### 2026-12-15 · D-P0-07 最终同步与交付验收
+
+- PR #5 已通过审核并正式合并至 main，保留了完整的小游戏焦点恢复与输入隔离机制。
+- 备份 MiniGameManager 的9个开发文件，通过 fast-forward 将 D-llf 同步至 main（31ae7f2）。
+- 恢复开发成果时产生 Game.tsx 和两份 D 工程记录共3个文件冲突。完成冲突处理及 GPT 独立静态复核，保留 PR #5 焦点修复与 MiniGameManager 生命周期管理、真实 score 回传和同步中止能力。
+- 初次测试因本地缺少 Dexie 依赖导致两个存档测试文件无法加载，D 模块57项测试全部通过。同步项目依赖后，成员 D 报告全项目自动化测试全部通过。
+- npm run typecheck、npm run lint、npm run format:check、npm run build 均通过。
+- Shared Docs、PR Docs、Contract Changes 及 Git 暂存差异检查通过。PR Docs 和 Contract Changes 在本轮功能提交后再次检查实际提交差异。
+- 本轮由成员 D 接管 Git 操作及工程验证，GPT 提供源码复核、冲突处理指导和交付流程支持。
+
+#### 同步后浏览器回归验收
+
+成员 D 本人完成以下7项浏览器人工验收，全部通过：
+
+| 验收内容 | 结果 |
+| --- | --- |
+| 初始化2048后等待正式启动 | 通过 |
+| 点击棋盘、标题及积分后键盘操作正常 | 通过 |
+| 2048取得非零积分后中止，结果正确 | 通过 |
+| 跑酷点击画布及文字后空格操作正常 | 通过 |
+| App恢复后保留玩家原有暂停状态 | 通过 |
+| 游戏内继续后跑酷正常恢复 | 通过 |
+| 释放会话后重新启动新挑战 | 通过 |
+
+本轮 MiniGameManager 独立开发及验收完成，准备提交独立 PR。未修改核心游戏算法或共享契约，未恢复校园 UI 草稿。正式共享 Schema、App 接入、课程奖励及存档联调留待后续完成。
