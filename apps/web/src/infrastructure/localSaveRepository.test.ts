@@ -147,3 +147,143 @@ it('lists healthy saves alongside unreadable records and preserves the originals
     await Dexie.delete(databaseName);
   }
 });
+it.each([0, 1, 2])(
+  'preserves unreadable or unmigrated schema %i on direct update',
+  async (version) => {
+    const name = 'protected-' + version;
+    const repo = createLocalSaveRepository(name, { 0: () => data });
+    const db = new Dexie(name);
+    try {
+      await repo.save(createRequest);
+      await db.open();
+      const table = db.table('saves');
+      const row = { ...(await table.get('original')), data: { schemaVersion: version } };
+      await table.put(row);
+      const result = await repo.save({ ...createRequest, expectedRevision: 1 });
+      expect(result).toMatchObject({
+        error: {
+          code:
+            version === 0
+              ? 'SAVE_CONFLICT'
+              : version === 1
+                ? 'INVALID_SAVE_DATA'
+                : 'UNSUPPORTED_SAVE_VERSION',
+        },
+      });
+      expect(await table.get('original')).toEqual(row);
+      if (version === 0) {
+        const loaded = await Promise.all([repo.load('original'), repo.load('original')]);
+        for (const item of loaded) expect(item).toMatchObject({ ok: true, data: { revision: 2 } });
+        expect(await db.table('saveBackups').toArray()).toEqual([row]);
+      }
+    } finally {
+      db.close();
+      repo.close();
+      await Dexie.delete(name);
+    }
+  },
+);
+it('migrates legacy JSON into a separate slot and rejects broken migration output', async () => {
+  const name = 'import-migration';
+  const repo = createLocalSaveRepository(name, {
+    0: (raw) => (raw && typeof raw === 'object' && 'legacy' in raw ? data : { schemaVersion: 1 }),
+  });
+  try {
+    const original = await repo.save(createRequest);
+    const validate = vi.fn(() => true);
+    const importer = createLocalSaveImportExport(repo, validate, () => 'copy');
+    const json = (extra: object) =>
+      JSON.stringify({ name: 'copy', data: { schemaVersion: 0, ...extra } });
+    expect(await importer.importSave(json({}))).toMatchObject({
+      error: { code: 'INVALID_SAVE_DATA' },
+    });
+    expect(validate).not.toHaveBeenCalled();
+    expect(await importer.importSave(json({ legacy: true }))).toMatchObject({
+      ok: true,
+      data: { saveId: 'copy', revision: 1, data },
+    });
+    expect(validate).toHaveBeenCalledWith(data);
+    expect(await repo.load('original')).toEqual(original);
+  } finally {
+    repo.close();
+    await Dexie.delete(name);
+  }
+});
+
+it('restores a migrated backup once into a fresh slot even if the current snapshot is corrupt', async () => {
+  const name = 'recover-legacy';
+  const repo = createLocalSaveRepository(name, { 0: () => data });
+  const db = new Dexie(name);
+  try {
+    await repo.save(createRequest);
+    await db.open();
+    const saves = db.table('saves');
+    await saves.update('original', { data: { schemaVersion: 0 } });
+    const original = await saves.get('original');
+    expect(await repo.load('original')).toMatchObject({ ok: true, data: { revision: 2 } });
+    await saves.update('original', { data: null });
+    const damaged = await saves.get('original');
+    expect(await repo.listMigrationBackups()).toEqual({
+      ok: true,
+      data: [{ saveId: 'original', revision: 1 }],
+    });
+    const restore = () =>
+      repo.restoreMigrationBackup(
+        'original',
+        1,
+        'copy',
+        (snapshot) => snapshot.world.sceneId === 'campus',
+      );
+    const attempts = await Promise.all([restore(), restore()]);
+    expect(attempts.filter((r) => r.ok)).toHaveLength(1);
+    expect(attempts).toContainEqual({ ok: false, error: { code: 'SAVE_ID_CONFLICT' } });
+    expect(await repo.load('copy')).toMatchObject({ ok: true, data: { revision: 1, data } });
+    expect(await saves.get('original')).toEqual(damaged);
+    expect(await db.table('saveBackups').toArray()).toEqual([original]);
+  } finally {
+    db.close();
+    repo.close();
+    await Dexie.delete(name);
+  }
+});
+
+it('rejects missing, unsupported, invalid and deleted backup sources and protected targets', async () => {
+  const name = 'recover-errors';
+  const repo = createLocalSaveRepository(name);
+  const db = new Dexie(name);
+  try {
+    const original = await repo.save(createRequest);
+    await db.open();
+    const backups = db.table('saveBackups');
+    const row = await db.table('saves').get('original');
+    const restore = (target = 'new', check = () => true) =>
+      repo.restoreMigrationBackup('original', 1, target, check);
+    const error = (code: string) => ({ ok: false, error: { code } });
+    expect(await restore()).toEqual(error('SAVE_NOT_FOUND'));
+    await backups.put({ ...row, data: { schemaVersion: 0 } });
+    expect(await restore()).toEqual(error('UNSUPPORTED_SAVE_VERSION'));
+    await backups.put({ ...row, data: null });
+    expect(await restore()).toEqual(error('INVALID_SAVE_DATA'));
+    await backups.put(row);
+    expect(await restore('new', () => false)).toEqual(error('INVALID_SAVE_DATA'));
+    expect(
+      await restore('new', () => {
+        throw new Error();
+      }),
+    ).toEqual(error('INVALID_SAVE_DATA'));
+    expect(await restore('original')).toEqual(error('SAVE_ID_CONFLICT'));
+    await repo.save({ ...createRequest, saveId: 'gone' });
+    await repo.delete('gone', 1);
+    expect(await restore('gone')).toEqual(error('SAVE_ID_CONFLICT'));
+    expect(await repo.load('original')).toEqual(original);
+    await repo.delete('original', 1);
+    expect(await repo.listMigrationBackups()).toEqual({ ok: true, data: [] });
+    expect(await restore()).toEqual(error('SAVE_NOT_FOUND'));
+    expect(await db.table('saves').count()).toBe(0);
+    expect(await backups.toArray()).toEqual([row]);
+  } finally {
+    db.close();
+    repo.close();
+    await Dexie.delete(name);
+  }
+});

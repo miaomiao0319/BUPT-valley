@@ -170,8 +170,10 @@ export function createLocalSaveRepository(
     }
   }
 
-  return {
+  const repository = {
     close: () => db.close(),
+    // Pure preparation for JSON imports. Never writes back to the source slot.
+    prepareImport: readSnapshot,
 
     save(request: SaveRequest): Promise<Result<SaveRecord>> {
       return storageOperation(async () => {
@@ -195,6 +197,10 @@ export function createLocalSaveRepository(
           } else {
             if (!current) return fail('SAVE_NOT_FOUND');
             if (current.localRevision !== expectedRevision) return fail('SAVE_CONFLICT');
+            // Only load() may upgrade a slot: it backs up the original in the same transaction.
+            const previous = readSnapshot(current.data);
+            if (!previous.ok) return previous;
+            if (current.data.schemaVersion !== schemaVersion) return fail('SAVE_CONFLICT');
             if (expectedRevision === Number.MAX_SAFE_INTEGER) return fail('INTERNAL_ERROR');
           }
 
@@ -209,6 +215,54 @@ export function createLocalSaveRepository(
           };
           await db.saves.put(record);
           return ok(toRecord(record));
+        });
+      });
+    },
+
+    listMigrationBackups(): Promise<Result<{ saveId: string; revision: number }[]>> {
+      return storageOperation(async () =>
+        db.transaction('r', db.saveBackups, db.deletedIds, async () => {
+          const deleted = new Set(await db.deletedIds.toCollection().primaryKeys());
+          const keys = await db.saveBackups.toCollection().primaryKeys();
+          return ok(
+            keys
+              .filter(([id, revision]) => isText(id) && isRevision(revision) && !deleted.has(id))
+              .map(([saveId, revision]) => ({ saveId, revision })),
+          );
+        }),
+      );
+    },
+
+    restoreMigrationBackup(
+      sourceId: string,
+      revision: number,
+      targetId: string,
+      validateSnapshot: (snapshot: LocalSaveData) => boolean,
+    ): Promise<Result<SaveRecord>> {
+      return storageOperation(async () => {
+        if (!isText(sourceId) || !isText(targetId) || !isRevision(revision))
+          return fail('VALIDATION_ERROR');
+        if (sourceId === targetId) return fail('SAVE_ID_CONFLICT');
+        // Keep the deletion check and creation in one transaction, including across tabs.
+        return db.transaction('rw', db.saveBackups, db.deletedIds, db.saves, async () => {
+          if (await db.deletedIds.get(sourceId)) return fail('SAVE_NOT_FOUND');
+          const backup = await db.saveBackups.get([sourceId, revision]);
+          if (!backup) return fail('SAVE_NOT_FOUND');
+          if (!isText(backup.name)) return fail('INVALID_SAVE_DATA');
+          const checked = readSnapshot(backup.data);
+          if (!checked.ok) return checked;
+          try {
+            if (validateSnapshot(structuredClone(checked.data)) !== true)
+              return fail('INVALID_SAVE_DATA');
+          } catch {
+            return fail('INVALID_SAVE_DATA');
+          }
+          return repository.save({
+            saveId: targetId,
+            name: backup.name,
+            data: checked.data,
+            expectedRevision: null,
+          });
         });
       });
     },
@@ -271,4 +325,5 @@ export function createLocalSaveRepository(
       });
     },
   };
+  return repository;
 }
