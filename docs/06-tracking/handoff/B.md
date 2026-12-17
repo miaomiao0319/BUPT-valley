@@ -61,3 +61,24 @@
 - Shared Docs：PASS，0 errors，0 warnings。
 - GameClock 公共契约范围和 fractionalMinute 快照持久化留待正式联调。
 - 当前状态：等待 C 最终复验及 PR #6 合并。
+
+## B P0 全量交付候选（2026-12-17 · 最新补充）
+
+- 当前交付：B-P0-01/02/03/04/05/06/07/08/09/10/11/12 独立领域实现、测试与接入指南；PR 待实际创建和非作者评审。B-P0-11 的已有代码复用，不重复修改。
+- 入口：`apps/web/src/gameplay/p0/index.ts`（createGameplay、Snapshot、Reader、Commands、validateSnapshot）。`p0/README.md` 提供 App/C/D 全流程与首版配置。
+- 关键产品规则：V1.1 七天、签到 +30、默认14节/3次预选挑战、成功 +20知识/+8经验、正常失败 +2经验、退出/异常/中断0；无期末考试。22点晚归不结束，午夜滚日，能量耗尽须返宿舍睡觉，学期奖章只结算一次。
+- B 的候选快照含完整 PRNG、fractionalMinute、预选签到/挑战及结算收据、学期/奖章和日统计。读取前先校验；App 取得存档独占权后才中断遗留挑战，不重放奖赏；结算保存失败仅重试保存。
+- A：接入真实 GameApplication、地点/模式、Zustand Factory、统一契约、挑战启动前持久化和跨标签独占。C：负责 CAS 和真实 SaveData 外层 Schema/迁移，配合保存/恢复验收。D：已有 score/outcome/status 字段可适配；只显示 B 结算收据。
+- 已实际执行：Node 24.24.0 独立随机数、时钟、资源和业务测试共 73 项通过（11+14+19+29），覆盖七天全勤/全部挑战、重复或冲突结果、跨日睡眠、保存恢复、数据损坏拒绝等。独立快照不是远端真实 main。
+- 真实共享 TypeBox Schema、实际 Zustand 依赖、真实 App/C/D 联调未完成；此目录只交付候选接口，内存 Store 为独立运行，不声称生产 Zustand 已实现。全仓 lint/typecheck/Vitest/build 尚待在安装依赖后实际复验，不能视为 M1/M2 验收通过。
+- 候选首版决策（B 授权自行确定）：60 游戏分钟签到窗口/默认倍速1；数学09:00、体育15:00；配置地点映射；日活动和兼职各一次；饱腹0无额外惩罚；新学期恢复体力、保留其他资源；精确持久化小数时间。接口由 A/B/C/D 联合评审，不擅改公共目录。
+
+
+### Final verification (2026-12-17)
+
+- Base: 649a7b5.
+- Independent tests: 73/73 PASS.
+- Web tests: 81/81 PASS; server tests: 4/4 PASS.
+- Prettier, ESLint, web typecheck and production build: PASS.
+- Removed an unused isInt import; no business logic changes.
+- Cross-module integration remains pending.

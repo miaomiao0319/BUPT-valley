@@ -44,3 +44,26 @@ Issue/PR：B-P0-03，PR #6（feat/B-P0-03-clock）。
 \- 遗留事项：GameClock 公共契约范围和 fractionalMinute 快照持久化待正式联调。
 
 \- 当前状态：等待 C 最终复验。
+
+## B-P0-01～12 / 2026-12-17 综合交付候选
+
+- 任务目标：成员 B 要求不再逐项等待 A 的产品确认，将完整 P0 业务集中形成一个评审候选；A 后续接收接口通知。仅修改 B 目录与本人文档。
+- AI 工具及 Prompt 摘要（脱敏）：ChatGPT 基于 V1.1 文档、已上传的 main c7f6528 工程快照、B-P0-03/04 已生成补丁及其他成员反馈独立实现、补充测试和准备提交脚本。并未取得实时远程 main、其他成员正式授权或生产契约冻结。
+- AI 生成内容：P0 内部状态、课表/预选、签到与挑战两阶段、唯一写入与只读订阅、奖励验证、日终与学期结算、生活规则、快照和恢复校验、独立模拟测试、接入说明。
+- 人工参与：成员 B 授权一次性开发并自行选择尚待试玩的业务参数；暂无本轮人工测试/独立评审/合并证据。
+- 执行环境：Node 24.24.0，使用上传 ZIP 构造的隔离工作树。实际运行 `node --test apps/web/src/gameplay/{random,clock,resources,p0}/*.node-test.mjs` 共73项通过、0失败；Git 暂存空白检查通过。
+- 未执行原因：`npm ci --offline --ignore-scripts` 返回 ENOTCACHED（依赖不在缓存），当前环境不能运行完整 ESLint/Prettier/TypeScript/Vitest/build；由提交脚本在本机真实仓库安装依赖并重跑。没有远程 GitHub PR/CI 结果，不声称正式接入或合并。
+- 遗留：A 负责公开 Schema、Zustand 依赖配置及真实 App 接入；A/C 确认独占接管和事务存档，D 核对配置映射。正式完整 M1/M2 验收须全员联调。
+- 文件：新增 B gameplay/clock、resources（若当前 main 尚无）、p0 目录；本人 Handoff 和 AI_DEV_LOG。PR 建议分支 feat/B-P0-final，待实际创建。
+
+- 生成阶段隔离 Git 工作树：shared-docs、pr-docs、contract-changes 均 PASS（0 errors / 0 warnings）。
+
+
+### Final verification (2026-12-17)
+
+- Base: 649a7b5.
+- Independent tests: 73/73 PASS.
+- Web tests: 81/81 PASS; server tests: 4/4 PASS.
+- Prettier, ESLint, web typecheck and production build: PASS.
+- Removed an unused isInt import; no business logic changes.
+- Cross-module integration remains pending.
