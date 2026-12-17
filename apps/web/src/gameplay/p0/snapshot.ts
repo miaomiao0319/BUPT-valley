@@ -131,7 +131,7 @@ export function validateSnapshot(input: unknown): Result<State> {
       !Array.isArray(semester.usedChallengeIds) ||
       semester.usedChallengeIds.some((id) => !isText(id)) ||
       new Set(semester.usedChallengeIds).size !== semester.usedChallengeIds.length ||
-      !['active', 'completed'].includes(String(semester.status)) ||
+      (semester.status !== 'active' && semester.status !== 'completed') ||
       !Array.isArray(semester.history) ||
       semester.history.length !== semester.semesterNumber - 1 ||
       !isObject(courses) ||

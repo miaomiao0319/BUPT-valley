@@ -235,7 +235,7 @@ test('restore requires save ownership, interrupts accepted challenge without rew
 test('unlaunched challenge can be abandoned without refund or retry', () => {
   const g = newGame();
   const c = firstChallenge(g);
-  take(g.commands.abandonPendingChallenge(c.challengeId));
+  take(g.commands.abandonPendingChallenge(c.challengeId, 'player-abandoned'));
   error(g.commands.confirmChallengeCheckpoint(c.challengeId), 'UNKNOWN_ACTIVE_CHALLENGE');
   assert.equal(state(g).resources.energy, 65);
   roundtrip(g);
@@ -460,4 +460,109 @@ test('injected store receives frozen transactional snapshots; read-only boundary
   wait(g, 1);
   assert.equal(writes, 1);
   assert.equal(g.stateReader.setState, undefined);
+});
+
+test('PR12: malformed semester status is rejected without replacing the current session', () => {
+  const g = newGame();
+  const before = state(g);
+  let notifications = 0;
+  const off = g.stateReader.subscribe(() => { notifications++; });
+  for (const status of [
+    ['active'], ['completed'], [], ['active', 'completed'], 0, true, null, {},
+    { status: 'active' }, 'ACTIVE', 'unknown', '',
+  ]) {
+    const broken = g.getSnapshot();
+    broken.semester.status = status;
+    error(validateSnapshot(broken), 'INVALID_SNAPSHOT');
+    error(g.restoreSnapshot(broken, true), 'INVALID_SNAPSHOT');
+    assert.equal(state(g), before);
+  }
+  assert.equal(notifications, 0);
+  off();
+  sleep(g);
+  assert.equal(state(g).clock.day, 2);
+  roundtrip(g);
+});
+
+test('PR12: valid completed semester restores and malformed completed status is rejected', () => {
+  const g = newGame();
+  wait(g, 100000);
+  const valid = roundtrip(g);
+  assert.equal(valid.semester.status, 'completed');
+  const h = newGame({}, { idFactory: (() => { let n = 0; return () => 'restored-' + ++n; })() });
+  take(h.restoreSnapshot(valid, true));
+  const before = state(h);
+  const broken = h.getSnapshot();
+  broken.semester.status = ['completed'];
+  error(validateSnapshot(broken), 'INVALID_SNAPSHOT');
+  error(h.restoreSnapshot(broken, true), 'INVALID_SNAPSHOT');
+  assert.equal(state(h), before);
+  take(h.commands.startNextSemester());
+  assert.equal(state(h).semester.status, 'active');
+  roundtrip(h);
+});
+
+test('PR12: repeated checkpoint save failures preserve the reservation and allow a single launch', () => {
+  const g = newGame();
+  const events = [];
+  g.subscribeEvents((event) => events.push(event.type));
+  const c = firstChallenge(g);
+  const before = state(g);
+  const checkpoint = roundtrip(g);
+  let notifications = 0;
+  const off = g.stateReader.subscribe(() => { notifications++; });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    // Real C failure is reported by App; B only preserves/reuses the existing candidate.
+    assert.deepEqual(take(g.commands.retryChallengeCheckpoint(c.challengeId)), c);
+    assert.equal(state(g), before);
+    assert.deepEqual(g.getSnapshot(), checkpoint);
+    assert.equal(notifications, 0);
+    error(g.commands.settleMiniGame(result(c)), 'CHECKPOINT_REQUIRED');
+    error(g.commands.acceptChallenge(c.courseSessionId), 'CHALLENGE_NOT_OFFERED');
+  }
+  assert.equal(events.filter((e) => e === 'course.started').length, 0);
+  confirmed(g, c);
+  confirmed(g, c);
+  assert.equal(events.filter((e) => e === 'course.started').length, 1);
+  error(g.commands.retryChallengeCheckpoint(c.challengeId), 'CHALLENGE_NOT_PENDING');
+  const reward = take(g.commands.settleMiniGame(result(c)));
+  assert.equal(reward.campusExpGained, 8);
+  assert.deepEqual(take(g.commands.settleMiniGame(result(c))), reward);
+  assert.equal(events.filter((e) => e === 'course.completed').length, 1);
+  off();
+  roundtrip(g);
+});
+
+test('PR12: only an explicit player decision can forfeit a pending reservation', () => {
+  const g = newGame();
+  const c = firstChallenge(g);
+  const before = state(g);
+  error(g.commands.abandonPendingChallenge(c.challengeId), 'EXPLICIT_ABANDON_REQUIRED');
+  error(g.commands.abandonPendingChallenge(c.challengeId, 'save-failed'), 'EXPLICIT_ABANDON_REQUIRED');
+  error(g.commands.retryChallengeCheckpoint('stale-id'), 'CHALLENGE_NOT_PENDING');
+  assert.equal(state(g), before);
+  assert.deepEqual(take(g.commands.retryChallengeCheckpoint(c.challengeId)), c);
+  take(g.commands.abandonPendingChallenge(c.challengeId, 'player-abandoned'));
+  const record = state(g).courses.records.find((r) => r.sessionId === c.courseSessionId);
+  assert.equal(record.challengeStatus, 'interrupted');
+  assert.equal(record.attendance, 'attended');
+  assert.equal(record.result, null);
+  assert.equal(record.reward, null);
+  assert.equal(state(g).resources.campusExp, 0);
+  error(g.commands.retryChallengeCheckpoint(c.challengeId), 'CHALLENGE_NOT_PENDING');
+  error(g.commands.confirmChallengeCheckpoint(c.challengeId), 'UNKNOWN_ACTIVE_CHALLENGE');
+  error(g.commands.acceptChallenge(c.courseSessionId), 'CHALLENGE_NOT_OFFERED');
+  roundtrip(g);
+});
+
+test('PR12: cannot abandon as unlaunched after checkpoint confirmation', () => {
+  const g = newGame();
+  const c = firstChallenge(g);
+  confirmed(g, c);
+  const before = state(g);
+  error(g.commands.abandonPendingChallenge(c.challengeId, 'player-abandoned'), 'CHALLENGE_NOT_PENDING');
+  assert.equal(state(g), before);
+  take(g.commands.settleMiniGame(result(c, 'failure', 'aborted')));
+  assert.equal(state(g).resources.campusExp, 0);
+  roundtrip(g);
 });

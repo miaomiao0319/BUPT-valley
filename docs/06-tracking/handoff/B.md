@@ -82,3 +82,13 @@
 - Prettier, ESLint, web typecheck and production build: PASS.
 - Removed an unused isInt import; no business logic changes.
 - Cross-module integration remains pending.
+
+
+### PR #12 review fix (2026-12-17)
+
+- Fix strict semester status validation; reject malformed input atomically.
+- Separate retryable checkpoint save failure from explicit player abandonment; preserve ID, seed, state and reward invariants.
+- Reviewer reproduction and requirements from C; ChatGPT generated minimal B-only changes and five independent regression tests.
+- Base PR commit: 16eeb7e63f2d56842713a6f7be022e131d58e6e6
+- Actual local checks: 78/78 B independent tests, format:check, lint, web typecheck, npm test, build passed.
+- This does not claim actual App/C/D checkpoint integration or browser acceptance; no shared contracts changed.

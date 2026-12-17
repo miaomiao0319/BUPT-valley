@@ -44,12 +44,12 @@ const created = createGameplay({}, {
 ### 课堂 / 自动保存
 
 1. App 调用 `checkIn(sessionId, context)`；检查窗口和地点，扣体力15、饱腹5；知识 +30 截断。offer 为 true 时展示选择。普通签到返回后可安全保存。重复签到不改状态。
-2. 选择放弃时调用 `skipChallenge`。选择挑战时调用 `acceptChallenge`，得到含四个身份 ID、randomSeed、difficulty、durationSeconds、target2048 的配置，状态先变为 in-progress；App 暂停校园并使用 C 仓储持久化该快照。失败只重试保存，不启动 D。
+2. 选择放弃时调用 `skipChallenge`。选择挑战时调用 `acceptChallenge`，得到含四个身份 ID、randomSeed、difficulty、durationSeconds、target2048 的配置，内存中先预留同一个挑战（候选检查点状态为 in-progress）；App 暂停校园并使用 C 仓储持久化该快照。只有 C 确认写入后才消耗已持久化的机会并启动；保存失败时调用 `retryChallengeCheckpoint(challengeId)` 得到原配置，重试同一快照，不更新 ID/随机种子、不扣资源、不发启动事件、不启动 D。
 3. C 写入成功且 App 持有存档独占权后，调用 `confirmChallengeCheckpoint(challengeId)` 并且只启动一次 D。它不是磁盘检测器，必须由 App 在 C 确认后调用。
 4. 对接当前 D 的候选 Manager：保留 D 的 defaults，options.seed = randomSeed，options.target = target2048，options.duration = durationSeconds ?? defaults.duration。2048 不读取 runner duration；D 接受 challengeId/courseSessionId/courseId/gameId。
 5. D 的 ChallengeResult 原样提交 `settleMiniGame`。2048 成功/completed、失败/completed；跑酷 success/timeout 且有效 elapsedMs = durationSeconds * 1000，碰撞 failure/completed（终点碰撞也失败）。score 为非负整数：2048 累计合并分；跑酷越过障碍计数。D Manager 会舍入 elapsedMs。挑战失败/技术异常/退出不撤回签到。成功知识 +20/经验 +8，正常失败经验 +2，其他 0。普通原始分不分档。重复相同结果返回原收据，不触发事件；冲突结果拒绝。
 6. App 立即保存奖励和结算记录，C 确认后显示已保存；失败仅重试保存。读档、手动保存、删除/切档期间的互斥与失败反馈由 App/C 负责；不得持久化半局棋盘或跑酷状态。
-7. 启动前决定放弃时 `abandonPendingChallenge` 只允许尚未确认检查点的会话，保留签到、消耗挑战机会；App 仍应保存终态。已经确认启动的会话由 D abort/error 结算，不可改写为未启动。
+7. 仅当玩家明确选择主动放弃，且 App/C 已排除未决写入或冲突时，调用 `abandonPendingChallenge(challengeId, 'player-abandoned')` 终止尚未确认检查点的会话，保留签到、消耗挑战机会；App 仍应保存终态。其他原因（包括保存失败、旧的无理由调用）拒绝且不改变状态。D 的“重试保存”不调用放弃命令；保存失败/写入结果未决/CAS 冲突由 App/C 处理，不能盲目重置。已经确认启动的会话由 D abort/error 结算，不可改写为未启动。
 
 ### 存档恢复
 
@@ -80,3 +80,10 @@ Node 24：在仓库根目录执行：
 ```powershell
 node --test apps/web/src/gameplay/random/RandomGenerator.node-test.mjs apps/web/src/gameplay/clock/clock.node-test.mjs apps/web/src/gameplay/resources/resourceSystem.node-test.mjs apps/web/src/gameplay/p0/gameplay.node-test.mjs
 ```
+
+## PR #12 评审修复
+
+- 学期状态使用严格字符串字面量比较，仅接受 active / completed。非法数组、对象、数字、布尔值、null、未知字符串在 validateSnapshot / restoreSnapshot 阶段拒绝；失败保留原会话。
+- 挑战接受后只是同一 ID/种子的待保存预留；快照的 in-progress 表示若该快照实际写入成功，恢复时必须中断旧挑战。C 保存失败时 App 使用 retryChallengeCheckpoint(challengeId) 取得同一配置并重试保存，不修改资源、PRNG、记录，不发启动事件，不启动 D。
+- C 确认成功后才调用 confirmChallengeCheckpoint；重复确认不重复发启动事件。明确玩家主动放弃才允许 abandonPendingChallenge(id, 'player-abandoned')，保留签到、不发奖励；已确认启动后仍走 D 的 aborted/error 正常结算。
+- App/C 负责区分技术失败、明确放弃、写入未决及 CAS 冲突；写入未决或冲突时不能盲目放弃或重置，应先核实最新持久化状态。D 的“重试保存”按钮只能使用重试路径。未修改共享契约或其他成员代码。

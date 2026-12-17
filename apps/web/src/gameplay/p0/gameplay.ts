@@ -426,8 +426,27 @@ export function createGameplay(config: NewGameConfig = {}, options: Options = {}
     return ok(deepFreeze(reward));
   }
 
-  /** Checkpoint cancelled before launch: preserve sign-in, consume the opportunity. */
-  function abandonPendingChallenge(challengeId: string) {
+  /** Save failure is retryable: keep exactly the same reservation and checkpoint. */
+  function retryChallengeCheckpoint(challengeId: string): Result<Readonly<ChallengeConfig>> {
+    if (committing) return fail('REENTRANT_COMMAND');
+    const record = reader
+      .getState()
+      .courses.records.find((r) => r.challenge?.challengeId === challengeId);
+    if (
+      !record ||
+      record.challengeStatus !== 'in-progress' ||
+      !record.challenge ||
+      confirmedChallengeId !== null
+    ) {
+      return fail('CHALLENGE_NOT_PENDING');
+    }
+    // No state write, new random draw, reward or course.started event.
+    return ok(record.challenge);
+  }
+
+  /** Only an explicit player decision forfeits a reserved, not-yet-launched opportunity. */
+  function abandonPendingChallenge(challengeId: string, reason: 'player-abandoned') {
+    if (reason !== 'player-abandoned') return fail('EXPLICIT_ABANDON_REQUIRED');
     const check = active(true);
     if (!check.ok) return check;
     const record = check.data.courses.records.find((r) => r.challenge?.challengeId === challengeId);
@@ -596,6 +615,7 @@ export function createGameplay(config: NewGameConfig = {}, options: Options = {}
         skipChallenge,
         acceptChallenge,
         confirmChallengeCheckpoint,
+        retryChallengeCheckpoint,
         abandonPendingChallenge,
         settleMiniGame,
         enterLocation,
