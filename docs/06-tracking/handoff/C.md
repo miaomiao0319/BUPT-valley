@@ -123,3 +123,18 @@ C 的 `infrastructure/localSaveImportExport.ts` 可导出存档名和数据快�
 ## M0 送审自查
 
 送审范围为 C-INIT-01～05，附本地仓储、JSON 备份、迁移机制和设置仓储候选。候选 P0 内容用于复用和验证，不作为 M0 正式接口已冻结的依据。请 A 重点审阅根 Workspace、锁文件和测试命令，以及 App 端口签名、SaveData 外层、世界与业务快照样例的衔接。最小镜像仅供验证，仍包含原型请求校验路由。
+
+## M1 真实模块联调预演（db05fef）
+
+在独立快照使用 Edge、IndexedDB 和真实 GameApplication、MiniGameManager、clock、RandomGenerator、localSaveRepository。教学楼区域移动后保存，重载进入 LOADING 恢复位置与朝向，拒绝越界位置并保留现有世界。时钟跨日、睡眠和学期结束分别读回，PRNG 下一值相同。2048 使用目标 8，跑酷验证中止。双页 CAS、事务回滚和坏档拒读通过。
+
+预演脚本代替 App 存档编排，奖励去重为 Mock。fractionalMinute、semesterEnded 和结果列表仅为测试字段。正式验收仍需真实课堂、奖励结算、统一快照及 App 会话接管，不能用 CAS 替代独占会话。
+
+## 2026-12-17 M2 存档保护（C-P0-03/04/05/08）
+
+普通更新在 CAS 后校验旧内容，拒绝损坏和未来版本。可迁移旧档返回 SAVE_CONFLICT，先 load 事务备份并升级，再基于最新快照操作。JSON 导入复用仓储内部 prepareImport，校验后另建新档。业务校验异常返回 INVALID_SAVE_DATA，ID 生成异常返回 INTERNAL_ERROR。
+尚无正式旧版样本，0→1 为测试注入。未开放内部迁移备份的玩家恢复入口，坏档保留，外部 JSON 可导入新档。
+
+## 2026-12-17 C-P0-05/08 迁移备份恢复
+
+仓储内部 listMigrationBackups() 列出未删除来源的存档 ID 和备份版本。restoreMigrationBackup(sourceId, revision, targetId, validateSnapshot) 需要调用方传入新 ID 和同步纯校验函数。事务内重新检查删除标记、迁移与校验后只创建新档。原档损坏仍可恢复，已删除来源不可恢复，保留底层备份。仅有迁移时生成的备份可选，不覆盖每次自动保存。尚未接入 App、UI 和正式业务校验。
