@@ -71,6 +71,8 @@ test('save panel confirms operations, hides revision and offers only conflict re
   expect(screen.getByText(/存档版本冲突/)).toBeTruthy();
   expect(screen.queryByText('手动保存')).toBeNull();
   await act(async () => fireEvent.click(screen.getByText('重新读取')));
+  expect(actions.onReload).not.toHaveBeenCalled();
+  await act(async () => fireEvent.click(screen.getByText('确认重新读取')));
   expect(actions.onReload).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByText('取消'));
   expect(actions.onCancelConflict).toHaveBeenCalledOnce();
@@ -96,7 +98,7 @@ test('challenge locks save and duplicate asynchronous actions are blocked', asyn
 });
 
 test('invitations display external targets and only accept once', () => {
-  const accept = vi.fn();
+  const accept = vi.fn(() => 'started' as const);
   const view = render(
     <ChallengeInvite
       invitation={{ courseName: '数学', game: { kind: '2048', targetTile: 512 } }}
@@ -112,7 +114,7 @@ test('invitations display external targets and only accept once', () => {
   render(
     <ChallengeInvite
       invitation={{ courseName: '体育', game: { kind: 'runner', durationSeconds: 45 } }}
-      onAccept={vi.fn()}
+      onAccept={() => 'started'}
       onDecline={vi.fn()}
     />,
   );
@@ -267,4 +269,90 @@ test('rejected retry keeps rewards and allows another save attempt', async () =>
   view.rerender(<ChallengeResultView {...result} saveStatus="saved" />);
   expect(screen.getByRole('status').textContent).toBe('已保存');
   expect(screen.queryByRole('button', { name: '重试保存' })).toBeNull();
+});
+
+test('dirty conflict reload requires confirmation, cancellation keeps progress and repeat confirmation calls once', async () => {
+  const actions = props();
+  let finish!: () => void;
+  actions.onReload.mockReturnValue(
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    }),
+  );
+  render(<SavePanel view={{ ...base, status: 'conflict' }} {...actions} />);
+  fireEvent.click(screen.getByText('重新读取'));
+  expect(screen.getByText('重新读取存档将丢失当前未保存的进度，确定继续吗？')).toBeTruthy();
+  fireEvent.click(screen.getByText('取消重新读取'));
+  expect(actions.onReload).not.toHaveBeenCalled();
+  expect(screen.getByText(/有未保存进度/)).toBeTruthy();
+  fireEvent.click(screen.getByText('重新读取'));
+  const confirm = screen.getByText('确认重新读取');
+  fireEvent.click(confirm);
+  fireEvent.click(confirm);
+  expect(actions.onReload).toHaveBeenCalledOnce();
+  await act(async () => finish());
+});
+
+test('clean conflict reload starts directly and pending confirmation is discarded on challenge or status changes', async () => {
+  const actions = props();
+  const view = render(
+    <SavePanel view={{ ...base, status: 'conflict', dirty: false }} {...actions} />,
+  );
+  await act(async () => fireEvent.click(screen.getByText('重新读取')));
+  expect(actions.onReload).toHaveBeenCalledOnce();
+  view.rerender(<SavePanel view={{ ...base, status: 'conflict' }} {...actions} />);
+  fireEvent.click(screen.getByText('重新读取'));
+  view.rerender(
+    <SavePanel view={{ ...base, status: 'conflict', challengeActive: true }} {...actions} />,
+  );
+  view.rerender(<SavePanel view={{ ...base, status: 'conflict' }} {...actions} />);
+  expect(screen.queryByText('确认重新读取')).toBeNull();
+  expect(actions.onReload).toHaveBeenCalledOnce();
+});
+
+test('checkpoint failure unlocks the same invitation for retry and success stays locked', async () => {
+  let resolve!: (value: 'checkpoint-failed') => void;
+  const accept = vi
+    .fn()
+    .mockReturnValueOnce(
+      new Promise<'checkpoint-failed'>((r) => {
+        resolve = r;
+      }),
+    )
+    .mockReturnValueOnce('started');
+  const decline = vi.fn();
+  render(
+    <ChallengeInvite
+      invitation={{ courseName: '数学', game: { kind: '2048', targetTile: 512 } }}
+      onAccept={accept}
+      onDecline={decline}
+    />,
+  );
+  const button = screen.getByRole('button', { name: '接受挑战' });
+  fireEvent.click(button);
+  fireEvent.click(button);
+  expect(accept).toHaveBeenCalledOnce();
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => resolve('checkpoint-failed'));
+  expect(screen.getByRole('status').textContent).toContain('保存检查点失败');
+  expect((button as HTMLButtonElement).disabled).toBe(false);
+  await act(async () => fireEvent.click(button));
+  fireEvent.click(button);
+  expect(accept).toHaveBeenCalledTimes(2);
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+  expect(decline).not.toHaveBeenCalled();
+});
+
+test('checkpoint failure permits closing without remounting', async () => {
+  const decline = vi.fn();
+  render(
+    <ChallengeInvite
+      invitation={{ courseName: '体育', game: { kind: 'runner', durationSeconds: 45 } }}
+      onAccept={() => 'checkpoint-failed'}
+      onDecline={decline}
+    />,
+  );
+  await act(async () => fireEvent.click(screen.getByText('接受挑战')));
+  fireEvent.click(screen.getByText('关闭'));
+  expect(decline).toHaveBeenCalledOnce();
 });

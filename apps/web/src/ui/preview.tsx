@@ -52,6 +52,7 @@ function Preview() {
     'idle' | 'saving' | 'saved' | 'save-failed'
   >('idle');
   const [active, setActive] = useState(false);
+  const [failCheckpoint, setFailCheckpoint] = useState(false);
   const [dirty, setDirty] = useState(true);
   const [saves, setSaves] = useState([
     {
@@ -97,6 +98,7 @@ function Preview() {
         <div>
           <button onClick={() => setScreen('invite2048')}>模拟 2048 邀请</button>
           <button onClick={() => setScreen('inviteRunner')}>模拟跑酷邀请</button>
+          <button onClick={() => setFailCheckpoint(true)}>下次接受时模拟检查点失败</button>
           <button onClick={() => showResult('success', 'saved')}>模拟挑战成功</button>
           <button onClick={() => showResult('failure', 'saved')}>模拟挑战失败</button>
           <button onClick={() => showResult('success', 'saving')}>模拟结算保存中</button>
@@ -170,9 +172,14 @@ function Preview() {
                 : { kind: 'runner', durationSeconds: 45 },
           }}
           onAccept={() => {
+            if (failCheckpoint) {
+              setFailCheckpoint(false);
+              return 'checkpoint-failed';
+            }
             setActive(true);
             setScreen('none');
             setNotice('模拟：已接受挑战');
+            return 'started';
           }}
           onDecline={() => {
             setScreen('none');

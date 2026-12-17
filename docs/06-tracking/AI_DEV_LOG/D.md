@@ -178,3 +178,9 @@
 - typecheck、lint、format:check、build 全部通过；保留已有的大分块构建提示。
 - 未修改共享契约、小游戏核心逻辑及其他成员模块。
 - 集中预览仍使用 Mock，真实小游戏启动、课程结算和存档恢复留待正式联调。
+
+### 2026-12-17 · PR #11 审核修复
+
+- 在原项目 D-llf 实现冲突重新读取前的未保存进度确认，并覆盖取消、重复确认、状态变化及无未保存进度直接读取。
+- 挑战邀请等待 App 返回 started 或 checkpoint-failed；后者在不重新挂载的情况下解锁重试和关闭。异常或结果不明保持锁定，正式 App 负责检查点结果确认。预览增加一次失败后重试的 Mock。
+- 本机 npm test 前端 101 项、服务端 4 项通过；typecheck、lint、format:check、build、shared-docs、PR Docs、Contract Changes 和 git diff --check 通过。构建保留已有大分块警告；PR Docs 和 Contract Changes 比较已提交 HEAD。浏览器人工验收待成员 D。

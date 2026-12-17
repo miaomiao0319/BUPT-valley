@@ -3,7 +3,7 @@
 - 负责人：D（真实 GitHub 账号 TBD）
 - 职责：UI与小游戏
 - 当前阶段：D-P0-07 已合并；校园 V0 菜单、存档、挑战与结果界面可在 Mock 预览中体验，等待浏览器验收与正式联调。
-- 当前任务：校园 HUD、课程面板与 Mock 预览；独立分支 fix/d-campus-ui 基于 main 的 db05fef。
+- 当前任务：PR #11 校园 UI 审核修复；原项目 BUPT-valley-clone，分支 D-llf。
 - 最近更新：2026-12-17
 
 ## 当前可用功能
@@ -24,6 +24,12 @@ App 可在 start 后立即 abort。挂载前中止同步回传 failure/aborted�
 新增菜单、存档管理、课堂挑战邀请、成绩奖励及地点交互提示。UI 消费外部数据和回调，不直接调用仓储或计算奖励。挑战期间禁用存档操作，版本冲突提供重新读取与取消；保存失败可重试保存。正式 App、B 结算、C 存档及共享 Schema 仍待接入。
 
 本机 npm test Web 89 项、server 4 项通过；typecheck、lint、format:check、主入口 build 通过。开发预览地址 http://127.0.0.1:5192/src/ui/preview.html 已返回 HTTP 200，真实浏览器验收待成员 D。shared-docs 因新增 CampusOverlays.tsx 和 CampusOverlays.test.tsx 尚未跟踪失败；暂存后须复查。PR 文档与契约脚本只检查已提交 HEAD。
+
+## PR #11 审核修复（2026-12-17）
+
+存档冲突重新读取在存在未保存进度时要求确认。课堂挑战接受由 App 返回 started 或 checkpoint-failed，明确失败时同一弹窗允许重试或关闭；未知启动状态保持锁定，等待 App 处理。App 必须区分检查点明确失败与提交结果不确定，正式流程尚待联调。
+
+本机 npm test Web 101 项、server 4 项通过；typecheck、lint、format:check、build 和共享文档检查通过。独立预览的浏览器人工验收待成员 D 完成。
 
 ## 公开接口
 设计基准见 UI_GUIDELINES、UI_INTERFACE、MINIGAME_INTERFACE、APPLICATION_INTERFACE、GAMEPLAY_INTERFACE、INTEGRATION_PLAN；实际代码/Schema 未冻结，M0 联合完成。

@@ -160,6 +160,7 @@ export function SavePanel({
   onClose: () => void;
 }) {
   const [pending, setPending] = useState(false);
+  const [confirmReload, setConfirmReload] = useState(false);
   const [confirmation, setConfirmation] = useState<{
     kind: 'load' | 'delete';
     save: SaveSummary;
@@ -167,6 +168,12 @@ export function SavePanel({
   const lock = useRef(false);
   const busy = pending || view.status === 'saving' || view.status === 'loading';
   const disabled = busy || view.challengeActive || view.status === 'conflict';
+  if (
+    confirmReload &&
+    (view.status !== 'conflict' || view.challengeActive || !view.dirty || busy)
+  ) {
+    setConfirmReload(false);
+  }
   const target = confirmation && view.saves.find((save) => save.id === confirmation.save.id);
   const validConfirmation =
     confirmation && !disabled && target?.revision === confirmation.save.revision
@@ -198,12 +205,30 @@ export function SavePanel({
       {view.challengeActive && <p>挑战期间无法保存、读取或删除。</p>}
       {view.status === 'conflict' ? (
         <div className="campus-actions">
-          <button disabled={busy || view.challengeActive} onClick={() => void run(onReload)}>
+          <button
+            disabled={busy || view.challengeActive}
+            onClick={() => (view.dirty ? setConfirmReload(true) : void run(onReload))}
+          >
             重新读取
           </button>
           <button disabled={busy} onClick={onCancelConflict}>
             取消
           </button>
+          {confirmReload && (
+            <div className="campus-confirm" role="group" aria-label="确认重新读取">
+              <p>重新读取存档将丢失当前未保存的进度，确定继续吗？</p>
+              <button
+                disabled={busy || view.challengeActive}
+                onClick={() => {
+                  setConfirmReload(false);
+                  void run(onReload);
+                }}
+              >
+                确认重新读取
+              </button>
+              <button onClick={() => setConfirmReload(false)}>取消重新读取</button>
+            </div>
+          )}
         </div>
       ) : (
         <>
@@ -269,10 +294,29 @@ export function ChallengeInvite({
   onDecline,
 }: {
   invitation: ChallengeInvitation;
-  onAccept: () => void;
+  onAccept: () => 'started' | 'checkpoint-failed' | Promise<'started' | 'checkpoint-failed'>;
   onDecline: () => void;
 }) {
   const locked = useRef(false);
+  const [acceptState, setAcceptState] = useState<
+    'idle' | 'pending' | 'failed' | 'started' | 'unknown'
+  >('idle');
+  async function accept() {
+    if (locked.current) return;
+    locked.current = true;
+    setAcceptState('pending');
+    try {
+      const result = await onAccept();
+      if (result === 'checkpoint-failed') {
+        locked.current = false;
+        setAcceptState('failed');
+      } else {
+        setAcceptState('started');
+      }
+    } catch {
+      setAcceptState('unknown');
+    }
+  }
   function choose(action: () => void) {
     if (!locked.current) {
       locked.current = true;
@@ -292,9 +336,25 @@ export function ChallengeInvite({
       </p>
       <p>{game.kind === '2048' ? '使用方向键移动方块。' : '按空格键跳跃。'}</p>
       <div className="campus-actions">
-        <button onClick={() => choose(onAccept)}>接受挑战</button>
-        <button onClick={() => choose(onDecline)}>放弃挑战</button>
+        <button
+          disabled={
+            acceptState === 'pending' || acceptState === 'started' || acceptState === 'unknown'
+          }
+          onClick={() => void accept()}
+        >
+          接受挑战
+        </button>
+        <button
+          disabled={
+            acceptState === 'pending' || acceptState === 'started' || acceptState === 'unknown'
+          }
+          onClick={() => choose(onDecline)}
+        >
+          放弃挑战
+        </button>
       </div>
+      {acceptState === 'failed' && <p role="status">保存检查点失败，请重试或关闭邀请。</p>}
+      {acceptState === 'unknown' && <p role="status">挑战启动状态无法确认，请等待应用处理。</p>}
     </Dialog>
   );
 }
