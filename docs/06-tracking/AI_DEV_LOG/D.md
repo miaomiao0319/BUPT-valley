@@ -150,3 +150,14 @@
 | 释放会话后重新启动新挑战 | 通过 |
 
 本轮 MiniGameManager 独立开发及验收完成，准备提交独立 PR。未修改核心游戏算法或共享契约，未恢复校园 UI 草稿。正式共享 Schema、App 接入、课程奖励及存档联调留待后续完成。
+
+### 校园 UI 第一批
+
+- AI 按用户要求新增只读 props 驱动的 HUD、课程面板及独立 Mock 预览；业务命令通过回调通知外层，未接入真实业务或存档。
+- 本机 `npm test`：39 项通过；typecheck、lint、format:check、build 均通过。浏览器预览尚未验收；主入口 build 不验证独立预览页面。
+
+### 2026-12-17 · D-INIT-01 / D-P0-06 校园 UI 草稿恢复
+
+- 成员 D 授权恢复校园 UI 草稿并继续开发。远程 main db05fef 已包含 PR #9 管理器和 PR #6 时钟；本地 D-llf 的管理器提交经 squash 合并后与 main 分叉。本轮禁止 merge，故从 main 建立独立工作树 fix/d-campus-ui，用 apply 恢复校园 stash 55e86408，未删除原备份。两份 D 记录的冲突保留双方历史。
+- 补充 HUD 当前位置、资源及课程数据变化，课程与学习进度面板，任务/菜单回调及控件键盘事件隔离；校园场景和业务通过外部 props / callbacks 接入，独立预览使用 Mock。
+- 本机 Windows，npm test 前端 78 项、服务端 4 项通过；typecheck、lint、format:check、build 通过。构建提示既有 Vite 主入口大分块。PR Docs 和 Contract Changes 基于已提交 HEAD，不能覆盖本轮未提交内容。首次 shared-docs 因五个 UI 新文件未跟踪失败；后续暂存并复验。浏览器预览由成员 D 验收，主入口构建不证明预览已被浏览器验收。
