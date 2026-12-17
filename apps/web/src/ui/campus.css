@@ -65,3 +65,12 @@
 @media (max-width: 600px) {
   .campus-ui .campus-panel { left: 12px; right: 12px; top: 12px; bottom: 12px; width: auto; }
 }
+
+.campus-ui.campus-overlay { position: fixed; z-index: 20; display: grid; place-items: center; background: #17261e66; pointer-events: auto; padding: 16px; box-sizing: border-box; }
+.campus-ui .campus-dialog { width: min(480px, 100%); max-height: calc(100vh - 32px); overflow: auto; box-sizing: border-box; background: var(--campus-bg); border-radius: var(--campus-radius); box-shadow: var(--campus-shadow); padding: 20px; }
+.campus-ui .campus-dialog .campus-card { box-shadow: none; margin: 10px 0; background: #edf3e9; }
+.campus-ui .campus-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.campus-ui .campus-confirm { padding: 12px; margin-top: 12px; background: #e8efe2; border-radius: 10px; }
+.campus-ui button:disabled { opacity: .5; cursor: not-allowed; }
+.campus-ui.campus-hint { position: absolute; inset: auto 18px 18px auto; width: auto; }
+.campus-ui .campus-hint kbd, .campus-ui kbd { margin-right: 6px; }
