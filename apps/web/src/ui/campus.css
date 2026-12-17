@@ -1,0 +1,76 @@
+.campus-ui {
+  --campus-bg: rgba(249, 250, 240, 0.93);
+  --campus-ink: #30473a;
+  --campus-accent: #50795b;
+  --campus-radius: 14px;
+  --campus-shadow: 0 8px 28px #1b302830;
+  position: absolute;
+  inset: 0;
+  color: var(--campus-ink);
+  font-family: 'Microsoft YaHei', system-ui, sans-serif;
+  pointer-events: none;
+}
+.campus-ui .campus-hud {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  width: min(400px, calc(100% - 36px));
+  pointer-events: auto;
+}
+.campus-ui .campus-card, .campus-ui .campus-panel {
+  box-sizing: border-box;
+  background: var(--campus-bg);
+  border: 1px solid #ffffffb0;
+  border-radius: var(--campus-radius);
+  padding: 14px 16px;
+  box-shadow: var(--campus-shadow);
+}
+.campus-ui .campus-eyebrow {
+  display: block;
+  color: #698270;
+  font-size: 11px;
+  letter-spacing: .1em;
+  margin-bottom: 5px;
+}
+.campus-ui .campus-hud strong { font-size: 16px; }
+.campus-ui .campus-card p { margin: 7px 0 0; font-size: 13px; line-height: 1.5; }
+.campus-ui nav { display: flex; gap: 6px; margin-top: 8px; }
+.campus-ui button {
+  font: inherit;
+  font-size: 13px;
+  color: var(--campus-ink);
+  background: #f8faf0ed;
+  border: 1px solid #fff;
+  border-radius: 9px;
+  padding: 8px 15px;
+  cursor: pointer;
+  box-shadow: 0 3px 12px #203c2624;
+}
+.campus-ui button:hover, .campus-ui button[aria-selected='true'] { background: var(--campus-accent); color: #fff; }
+.campus-ui button:focus-visible { outline: 3px solid #c49752; outline-offset: 2px; }
+.campus-ui .campus-panel {
+  position: absolute;
+  right: 18px;
+  top: 18px;
+  bottom: 18px;
+  width: min(400px, calc(100% - 36px));
+  overflow: auto;
+  pointer-events: auto;
+}
+.campus-ui .campus-panel .campus-card { margin: 9px 0; box-shadow: none; background: #edf3e9; }
+.campus-ui .campus-panel-head { display: flex; justify-content: space-between; align-items: center; }
+.campus-ui .campus-panel-head h2 { font-size: 21px; margin: 0 0 10px; }
+.campus-ui [role='tablist'] { display: flex; gap: 8px; }
+.campus-ui progress { width: 100%; accent-color: var(--campus-accent); }
+@media (max-width: 600px) {
+  .campus-ui .campus-panel { left: 12px; right: 12px; top: 12px; bottom: 12px; width: auto; }
+}
+
+.campus-ui.campus-overlay { position: fixed; z-index: 20; display: grid; place-items: center; background: #17261e66; pointer-events: auto; padding: 16px; box-sizing: border-box; }
+.campus-ui .campus-dialog { width: min(480px, 100%); max-height: calc(100vh - 32px); overflow: auto; box-sizing: border-box; background: var(--campus-bg); border-radius: var(--campus-radius); box-shadow: var(--campus-shadow); padding: 20px; }
+.campus-ui .campus-dialog .campus-card { box-shadow: none; margin: 10px 0; background: #edf3e9; }
+.campus-ui .campus-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.campus-ui .campus-confirm { padding: 12px; margin-top: 12px; background: #e8efe2; border-radius: 10px; }
+.campus-ui button:disabled { opacity: .5; cursor: not-allowed; }
+.campus-ui.campus-hint { position: absolute; inset: auto 18px 18px auto; width: auto; }
+.campus-ui .campus-hint kbd, .campus-ui kbd { margin-right: 6px; }

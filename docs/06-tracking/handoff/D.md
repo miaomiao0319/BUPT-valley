@@ -2,9 +2,9 @@
 
 - 负责人：D（真实 GitHub 账号 TBD）
 - 职责：UI与小游戏
-- 当前阶段：PR #5 已合并，D-P0-07 MiniGameManager 联合验证及独立交付进行中。
-- 当前任务：D-P0-07 MiniGameManager，分支 D-llf，基于最新 main。
-- 最近更新：2026-12-15
+- 当前阶段：D-P0-07 已合并；校园 V0 菜单、存档、挑战与结果界面可在 Mock 预览中体验，等待浏览器验收与正式联调。
+- 当前任务：PR #11 校园 UI 审核修复；原项目 BUPT-valley-clone，分支 D-llf。
+- 最近更新：2026-12-17
 
 ## 当前可用功能
 2048 和跑酷具备纯规则、独立 UI、暂停及退出处理。用户此前报告两款游戏的九项浏览器人工验收通过。PR #5 指针焦点修复已由成员 D 完成浏览器人工验收，四项全部通过。正式公共契约与完整 P0 集成验收待完成。
@@ -12,6 +12,24 @@
 Manager 初始化后等待 start。Host 以 challengeId 挂载真实 Game。App 暂停与玩家、失焦或退出确认造成的暂停分别生效。2048 回传累计合并分和活动毫秒，跑酷回传通过的障碍数和模拟毫秒。
 
 App 可在 start 后立即 abort。挂载前中止同步回传 failure/aborted、0 分、0 毫秒。已挂载时从当前运行实例读取进度。外层应先 abort 再卸载需要结算的挑战；单纯释放时调用 dispose。意外卸载保存进度，同一微任务检查点前仅允许原实例重新注册（React Strict Mode）。真实卸载和非法结果按 failure/error 结束一次，下一局使用新的 challengeId。
+
+## 校园 UI 本轮进展
+
+恢复校园 UI 草稿，提供外部 props 驱动的日期、资源、当前位置、课程及学习进度显示。课程面板状态经回调通知上层，任务和菜单发出操作回调；开发预览使用独立 Mock。HUD 的按钮与课程面板阻断自身键盘事件冒泡，透明区域可穿透鼠标，App 仍负责校园输入与模式协调。
+
+本机 npm test 前端 78 项和服务端 4 项通过；typecheck、lint、format:check、build 通过。独立预览待浏览器人工验收。共享契约中的 UI 端口、B 的完整 GameState 与 A 的真实 App 组合尚未完成，UI 内部数据类型仅供适配。
+
+## 校园 V0 本轮进展（2026-12-17）
+
+新增菜单、存档管理、课堂挑战邀请、成绩奖励及地点交互提示。UI 消费外部数据和回调，不直接调用仓储或计算奖励。挑战期间禁用存档操作，版本冲突提供重新读取与取消；保存失败可重试保存。正式 App、B 结算、C 存档及共享 Schema 仍待接入。
+
+本机 npm test Web 89 项、server 4 项通过；typecheck、lint、format:check、主入口 build 通过。开发预览地址 http://127.0.0.1:5192/src/ui/preview.html 已返回 HTTP 200，真实浏览器验收待成员 D。shared-docs 因新增 CampusOverlays.tsx 和 CampusOverlays.test.tsx 尚未跟踪失败；暂存后须复查。PR 文档与契约脚本只检查已提交 HEAD。
+
+## PR #11 审核修复（2026-12-17）
+
+存档冲突重新读取在存在未保存进度时要求确认。课堂挑战接受由 App 返回 started 或 checkpoint-failed，明确失败时同一弹窗允许重试或关闭；未知启动状态保持锁定，等待 App 处理。App 必须区分检查点明确失败与提交结果不确定，正式流程尚待联调。
+
+本机 npm test Web 101 项、server 4 项通过；typecheck、lint、format:check、build 和共享文档检查通过。独立预览的浏览器人工验收待成员 D 完成。
 
 ## 公开接口
 设计基准见 UI_GUIDELINES、UI_INTERFACE、MINIGAME_INTERFACE、APPLICATION_INTERFACE、GAMEPLAY_INTERFACE、INTEGRATION_PLAN；实际代码/Schema 未冻结，M0 联合完成。
@@ -107,3 +125,15 @@ http://localhost:5173/src/minigames/manager-preview.html
 D-P0-07 独立实现及验收完成，等待 PR 审核。正式共享契约适配、A 的 App 接入、B 的奖励结算和 C 的存档联调仍待开展。
 
 下一阶段恢复校园 UI 草稿，优先完成校园 HUD、课程表与学习进度界面。
+
+校园 UI 第一批：新增 D 内部 CampusUI、HUD、课程面板与独立 Mock 预览；不写业务状态。Node 本机全项目 39 项测试、typecheck、lint、format:check、主入口 build 通过；预览页面和主系统叠加尚未人工验收，正式 App/B/C 接口尚未接入。
+
+## 2026-12-17 · 校园 V0 UI 最终交付
+
+- 正式开发环境为原项目目录及 D-llf 分支。
+- 完成校园 HUD、课程面板、游戏菜单、存档管理、课堂挑战邀请、奖励展示和校园交互提示。
+- 完成存档确认失效保护、重复操作防护、保存状态反馈及奖励保留与重试保存机制。
+- 全项目 Web 97 项、服务端 4 项测试通过；typecheck、lint、format:check、build 全部通过。
+- 集中预览入口：/src/ui/preview.html。
+- 当前采用 Mock 数据进行独立交互验证，正式 App、B 的课程结算、C 的存档及小游戏启动流程仍待联合接入。
+- D 的主要 V0 独立界面开发完成，下一阶段进入正式系统联调。
