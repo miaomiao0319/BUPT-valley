@@ -58,7 +58,7 @@ export function createLocalSaveImportExport(
       try {
         checked = (repository.prepareImport ?? validateLocalSaveData)(backup.data);
         if (!checked.ok) return checked;
-        if (!validateSnapshot(structuredClone(checked.data))) {
+        if (validateSnapshot(structuredClone(checked.data)) !== true) {
           return { ok: false, error: { code: 'INVALID_SAVE_DATA' } } as const;
         }
       } catch {
