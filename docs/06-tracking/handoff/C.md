@@ -138,3 +138,7 @@ C 的 `infrastructure/localSaveImportExport.ts` 可导出存档名和数据快�
 ## 2026-12-17 C-P0-05/08 迁移备份恢复
 
 仓储内部 listMigrationBackups() 列出未删除来源的存档 ID 和备份版本。restoreMigrationBackup(sourceId, revision, targetId, validateSnapshot) 需要调用方传入新 ID 和同步纯校验函数。事务内重新检查删除标记、迁移与校验后只创建新档。原档损坏仍可恢复，已删除来源不可恢复，保留底层备份。仅有迁移时生成的备份可选，不覆盖每次自动保存。尚未接入 App、UI 和正式业务校验。
+
+## 2026-12-18 C-P0-03/04/08 真实业务存档验证
+
+af88531 独立副本叠加 C 的导入修复。JSON 导入要求同步校验明确返回 true。业务校验适配示例为 (data) => validateSnapshot(data.game).ok，世界合法性仍须单独检查。拒绝直接传入 Result 对象。真实业务快照、检查点重试、奖励持久化、跨学期恢复、关页中断验证通过。正式独占权由 App 确认，本次未接管应用层，未验证完整玩家操作流程。

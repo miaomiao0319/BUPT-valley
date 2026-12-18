@@ -108,3 +108,8 @@ AI 检查发现同 revision 普通更新能绕过迁移保护，导入校验抛�
 
 AI 在现有 Dexie 事务和创建路径上实现只恢复到新档，避免回滚覆盖较新进度。新增两个 fake-indexeddb 用例。独立副本中运行 vitest run（81/81，其中基础设施 17 项）、tsc --noEmit 和 vite build 通过，主包体积警告仍在。四个 TS 文件 ESLint、Prettier 通过。
 仓库外 Edge 脚本 backup-check.mjs 注入版本 0 测试样本和迁移函数，读取生成备份后损坏原档。两页向同一新 ID 恢复，一次成功、一次 SAVE_ID_CONFLICT。重载后新档时间为 480，原档仍报 INVALID_SAVE_DATA，备份键仍在。正式历史数据和业务验证待联调。
+
+## 2026-12-18 C-P0-03/04/08
+
+回归测试复现误传失败 Result 对象能绕过导入判断，改为严格布尔校验。af88531 独立副本覆盖本次两个 TS 文件，Web vitest run 110/110、业务 node --test 78/78、tsc --noEmit、vite build 通过，仍有大包告警。
+仓库外 bc.mjs 使用 Edge、Dexie、真实 createGameplay，种子 123。以固定世界数据、构造的跑酷成功结果和显式所有权参数测试。签到后和奖励结算后各中止一次写事务，重试保留挑战配置，原档回滚，读回后重复提交未重复发放知识 20 和经验 8。逐日睡眠并存取七次，新学期刷新读回。关闭检查点所在页再开新页恢复，旧结果返回 CHALLENGE_NOT_ACTIVE。异常业务状态导入及无权恢复均被拒绝。未模拟进程崩溃或实现 App 锁。
