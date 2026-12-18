@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { GameApplication } from './GameApplication';
 import { sites } from '../world/CampusLayout';
 import './CampusPreview.css';
+import { PrototypeIntegration } from './PrototypeIntegration';
 
 export function App() {
   const container = useRef<HTMLDivElement>(null);
@@ -101,6 +102,7 @@ export function App() {
           {error}
         </p>
       )}
+      {application && <PrototypeIntegration application={application} />}
       <p className="campus-controls">
         <span>
           <kbd>WASD / 方向键</kbd>移动
