@@ -112,6 +112,46 @@ body:has(.campus-shell) {
   cursor: pointer;
 }
 
+.prototype-hud .campus-ui .campus-hud {
+  top: 100px;
+}
+.prototype-actions {
+  position: absolute;
+  z-index: 3;
+  right: 20px;
+  top: 76px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  max-width: 420px;
+  padding: 10px;
+  color: white;
+  background: #253d3a;
+}
+.prototype-actions button,
+.prototype-game-card > button {
+  padding: 7px 10px;
+  cursor: pointer;
+}
+.prototype-game {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  background: #10221ddd;
+}
+.prototype-game-card {
+  max-height: 95vh;
+  overflow: auto;
+  padding: 16px;
+  text-align: center;
+  color: #30473a;
+  background: #f8faf0;
+  border-radius: 12px;
+}
+
 @media (max-width: 680px) {
   .campus-navigation {
     top: 96px;
