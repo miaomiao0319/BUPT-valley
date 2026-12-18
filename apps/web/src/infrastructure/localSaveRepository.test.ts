@@ -287,3 +287,112 @@ it('rejects missing, unsupported, invalid and deleted backup sources and protect
     await Dexie.delete(name);
   }
 });
+
+it.each([0, -1, 1.5, '1', null])(
+  'rejects corrupt stored revision %s without exposing an unusable save',
+  async (revision) => {
+    const databaseName = 'corrupt-revision-' + String(revision);
+    const repository = createLocalSaveRepository(databaseName);
+    const db = new Dexie(databaseName);
+    try {
+      await repository.save(createRequest);
+      await repository.save({ ...createRequest, saveId: 'healthy' });
+      await db.open();
+      const table = db.table('saves');
+      const row = { ...(await table.get('original')), localRevision: revision };
+      await table.put(row);
+      expect(await repository.load('original')).toEqual({
+        ok: false,
+        error: { code: 'INVALID_SAVE_DATA' },
+      });
+      expect(await repository.list()).toMatchObject({
+        ok: true,
+        data: [{ saveId: 'healthy', revision: 1 }],
+      });
+      expect(await table.get('original')).toEqual(row);
+    } finally {
+      db.close();
+      repository.close();
+      await Dexie.delete(databaseName);
+    }
+  },
+);
+
+it('keeps the latest committed snapshot through a failed autosave and retries only persistence', async () => {
+  const databaseName = 'autosave-retry-sequence';
+  const repository = createLocalSaveRepository(databaseName);
+  try {
+    const created = await repository.save(createRequest);
+    if (!created.ok) throw new Error(created.error.code);
+    const attendance = { ...data, game: { ...data.game, attendance: 'attended' } };
+    const checkpoint = { ...attendance, game: { ...attendance.game, challenge: 'in-progress' } };
+    const settled = {
+      ...checkpoint,
+      game: { ...checkpoint.game, challenge: 'settled', knowledge: 20 },
+    };
+    const first = await repository.save({
+      ...createRequest,
+      expectedRevision: created.data.revision,
+      data: attendance,
+    });
+    if (!first.ok) throw new Error(first.error.code);
+    const second = await repository.save({
+      ...createRequest,
+      expectedRevision: first.data.revision,
+      data: checkpoint,
+    });
+    if (!second.ok) throw new Error(second.error.code);
+    const write = { ...createRequest, expectedRevision: second.data.revision, data: settled };
+    const failure = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
+      throw new DOMException('Injected quota failure', 'QuotaExceededError');
+    });
+    try {
+      expect(await repository.save(write)).toEqual({
+        ok: false,
+        error: { code: 'INTERNAL_ERROR' },
+      });
+    } finally {
+      failure.mockRestore();
+    }
+    expect(await repository.load('original')).toEqual(second);
+    const final = await repository.save(write);
+    expect(final).toMatchObject({ ok: true, data: { revision: 4, data: settled } });
+    expect(await repository.load('original')).toEqual(final);
+    expect(await repository.save(write)).toMatchObject({ error: { code: 'SAVE_CONFLICT' } });
+    expect(await repository.load('original')).toEqual(final);
+  } finally {
+    repository.close();
+    await Dexie.delete(databaseName);
+  }
+});
+
+it('protects an existing slot on refresh and allows saving only after loading its current revision', async () => {
+  const databaseName = 'refresh-conflict-recovery';
+  const first = createLocalSaveRepository(databaseName);
+  const second = createLocalSaveRepository(databaseName);
+  try {
+    const saved = await first.save(createRequest);
+    expect(saved).toMatchObject({ ok: true, data: { revision: 1 } });
+    expect(await second.save(createRequest)).toMatchObject({ error: { code: 'SAVE_ID_CONFLICT' } });
+    expect(await second.load('original')).toEqual(saved);
+    const loaded = await second.load('original');
+    if (!loaded.ok) throw new Error(loaded.error.code);
+    const updated = await second.save({
+      ...createRequest,
+      expectedRevision: loaded.data.revision,
+      data: {
+        ...loaded.data.data,
+        game: { ...loaded.data.data.game, clock: { day: 2, minuteOfDay: 480 } },
+      },
+    });
+    expect(updated).toMatchObject({ ok: true, data: { revision: 2 } });
+    expect(await first.save({ ...createRequest, expectedRevision: 1 })).toMatchObject({
+      error: { code: 'SAVE_CONFLICT' },
+    });
+    expect(await first.load('original')).toEqual(updated);
+  } finally {
+    first.close();
+    second.close();
+    await Dexie.delete(databaseName);
+  }
+});
