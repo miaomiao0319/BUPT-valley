@@ -4,7 +4,9 @@ import {
   type LocalSaveData,
 } from './localSaveRepository';
 
-type Repository = Pick<ReturnType<typeof createLocalSaveRepository>, 'load' | 'save'>;
+type LocalRepository = ReturnType<typeof createLocalSaveRepository>;
+type Repository = Pick<LocalRepository, 'load' | 'save'> &
+  Partial<Pick<LocalRepository, 'prepareImport'>>;
 const maxBackupBytes = 1024 * 1024;
 
 function fitsBackupLimit(json: string): boolean {
@@ -54,17 +56,23 @@ export function createLocalSaveImportExport(
 
       let checked;
       try {
-        checked = validateLocalSaveData(backup.data);
+        checked = (repository.prepareImport ?? validateLocalSaveData)(backup.data);
+        if (!checked.ok) return checked;
+        if (validateSnapshot(structuredClone(checked.data)) !== true) {
+          return { ok: false, error: { code: 'INVALID_SAVE_DATA' } } as const;
+        }
       } catch {
         return { ok: false, error: { code: 'INVALID_SAVE_DATA' } } as const;
       }
-      if (!checked.ok) return checked;
-      if (!validateSnapshot(checked.data)) {
-        return { ok: false, error: { code: 'INVALID_SAVE_DATA' } } as const;
-      }
 
+      let saveId: string;
+      try {
+        saveId = newSaveId();
+      } catch {
+        return { ok: false, error: { code: 'INTERNAL_ERROR' } } as const;
+      }
       return repository.save({
-        saveId: newSaveId(),
+        saveId,
         name: backup.name,
         data: checked.data,
         expectedRevision: null,

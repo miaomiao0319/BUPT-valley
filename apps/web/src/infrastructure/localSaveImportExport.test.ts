@@ -80,3 +80,33 @@ describe('local save backups', () => {
     expect(save).toHaveBeenCalledTimes(1);
   });
 });
+it('rejects a throwing snapshot validator without writing', async () => {
+  const { backup, save, validateSnapshot } = setup();
+  validateSnapshot.mockImplementation(() => {
+    throw new Error('missing course');
+  });
+  expect(await backup.importSave(JSON.stringify({ name: 'test', data }))).toMatchObject({
+    error: { code: 'INVALID_SAVE_DATA' },
+  });
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('keeps ID generation failures inside the result boundary', async () => {
+  const { load, save, validateSnapshot } = setup();
+  const backup = createLocalSaveImportExport({ load, save }, validateSnapshot, () => {
+    throw new Error('ID unavailable');
+  });
+  expect(await backup.importSave(JSON.stringify({ name: 'test', data }))).toMatchObject({
+    error: { code: 'INTERNAL_ERROR' },
+  });
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('requires explicit boolean approval before importing a snapshot', async () => {
+  const { backup, save, validateSnapshot } = setup();
+  validateSnapshot.mockReturnValue({ ok: false, error: { code: 'INVALID_SNAPSHOT' } });
+  expect(await backup.importSave(JSON.stringify({ name: 'test', data }))).toMatchObject({
+    error: { code: 'INVALID_SAVE_DATA' },
+  });
+  expect(save).not.toHaveBeenCalled();
+});
