@@ -273,13 +273,11 @@ export function createLocalSaveRepository(
         return db.transaction('rw', db.saves, db.saveBackups, async () => {
           const record = await db.saves.get(saveId);
           if (!record) return fail('SAVE_NOT_FOUND');
+          if (!isRevision(record.localRevision)) return fail('INVALID_SAVE_DATA');
           const checked = readSnapshot(record.data);
           if (!checked.ok) return checked;
           if (record.data.schemaVersion === checked.data.schemaVersion) return ok(toRecord(record));
-          if (
-            !isRevision(record.localRevision) ||
-            record.localRevision === Number.MAX_SAFE_INTEGER
-          ) {
+          if (record.localRevision === Number.MAX_SAFE_INTEGER) {
             return fail('INTERNAL_ERROR');
           }
 
@@ -301,6 +299,7 @@ export function createLocalSaveRepository(
         const records = await db.saves.toArray();
         const summaries = [];
         for (const record of records) {
+          if (!isRevision(record.localRevision)) continue;
           const data = readSnapshot(record.data);
           // Keep unreadable records intact; a direct load still reports their error.
           if (!data.ok) continue;
