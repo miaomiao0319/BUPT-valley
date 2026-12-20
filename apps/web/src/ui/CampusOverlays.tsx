@@ -1,9 +1,34 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import './campus.css';
 
 // Presentation-only inputs and callbacks until the shared App ports are frozen.
 export type SaveStatus =
-  'idle' | 'saving' | 'saved' | 'save-failed' | 'loading' | 'load-failed' | 'conflict';
+  | 'idle'
+  | 'saving'
+  | 'saved'
+  | 'save-failed'
+  | 'loading'
+  | 'load-failed'
+  | 'conflict'
+  | 'verifying';
+export type SaveErrorCode =
+  | 'SAVE_NOT_FOUND'
+  | 'SAVE_ID_CONFLICT'
+  | 'SAVE_CONFLICT'
+  | 'INVALID_SAVE_DATA'
+  | 'UNSUPPORTED_SAVE_VERSION'
+  | 'VALIDATION_ERROR'
+  | 'INTERNAL_ERROR';
+
+const saveErrorText: Record<SaveErrorCode, string> = {
+  SAVE_NOT_FOUND: '找不到该存档，请重新查询。',
+  SAVE_ID_CONFLICT: '该存档 ID 已被使用，请检查现有存档。',
+  SAVE_CONFLICT: '存档已在其他会话更新。',
+  INVALID_SAVE_DATA: '存档数据损坏或无效。',
+  UNSUPPORTED_SAVE_VERSION: '该存档版本不兼容。',
+  VALIDATION_ERROR: '存档请求无效。',
+  INTERNAL_ERROR: '存储操作失败，请查看当前操作状态。',
+};
 export interface SaveSummary {
   id: string;
   name: string;
@@ -18,6 +43,7 @@ export interface SaveView {
   dirty: boolean;
   challengeActive: boolean;
   saves: readonly SaveSummary[];
+  errorCode?: SaveErrorCode;
 }
 type SaveOperation = () => Promise<void> | void;
 
@@ -27,7 +53,7 @@ function Dialog({
   children,
 }: {
   title: string;
-  onClose: () => void;
+  onClose?: (() => void) | undefined;
   children: ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -41,7 +67,7 @@ function Dialog({
       className="campus-ui campus-overlay"
       onKeyDown={(event) => {
         event.stopPropagation();
-        if (event.key === 'Escape') onClose();
+        if (event.key === 'Escape') onClose?.();
         if (event.key === 'Tab') {
           const controls = root.current?.querySelectorAll<HTMLElement>(
             'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
@@ -73,7 +99,7 @@ function Dialog({
       >
         <div className="campus-panel-head">
           <h2>{title}</h2>
-          <button onClick={onClose}>关闭</button>
+          {onClose && <button onClick={onClose}>关闭</button>}
         </div>
         {children}
       </section>
@@ -110,18 +136,22 @@ export function GameMenu({
   onLoad,
   onClose,
   challengeActive,
+  saveStatus = 'idle',
 }: {
   onResume: () => void;
   onSave: () => void;
   onLoad: () => void;
   onClose: () => void;
   challengeActive: boolean;
+  saveStatus?: SaveStatus;
 }) {
+  const saveBlocked =
+    challengeActive || ['saving', 'loading', 'verifying', 'conflict'].includes(saveStatus);
   return (
     <Dialog title="游戏菜单" onClose={onClose}>
       <div className="campus-actions">
         <button onClick={onResume}>继续游戏</button>
-        <button disabled={challengeActive} onClick={onSave}>
+        <button disabled={saveBlocked} onClick={onSave}>
           保存游戏
         </button>
         <button disabled={challengeActive} onClick={onLoad}>
@@ -141,7 +171,184 @@ const statusText: Record<SaveStatus, string> = {
   loading: '读取中',
   'load-failed': '读取失败',
   conflict: '存档版本冲突',
+  verifying: '正在核实保存结果',
 };
+
+export function SaveIndicator({ status, dirty }: Pick<SaveView, 'status' | 'dirty'>) {
+  if (status === 'idle' && !dirty) return null;
+  return (
+    <p role="status">
+      {status !== 'idle' && statusText[status]}
+      {dirty && (status === 'idle' ? '有未保存进度' : ' · 有未保存进度')}
+    </p>
+  );
+}
+
+export type StartupView =
+  | { status: 'querying' }
+  | { status: 'ready'; latestSave?: SaveSummary }
+  | { status: 'failed'; errorCode: SaveErrorCode };
+
+export type OperationResolution = { requestId: string; outcome: 'failed' | 'completed' };
+
+export function GameStartScreen({
+  view,
+  onNewGame,
+  onContinue,
+  onManageSaves,
+  onRetryQuery,
+  resolution,
+}: {
+  view: StartupView;
+  onNewGame: (requestId: string) => Promise<'completed' | 'failed'>;
+  onContinue: (saveId: string, requestId: string) => Promise<'completed' | 'failed'>;
+  onManageSaves: () => void;
+  onRetryQuery: () => void;
+  resolution?: OperationResolution | null;
+}) {
+  const lock = useRef(false);
+  const scope = useId();
+  const sequence = useRef(0);
+  const requestId = useRef('');
+  const [request, setRequest] = useState<'creating' | 'loading' | 'verifying' | 'completed' | null>(
+    null,
+  );
+  const [failed, setFailed] = useState(false);
+  const [activeId, setActiveId] = useState('');
+  const verified =
+    request === 'verifying' && resolution?.requestId === activeId ? resolution.outcome : null;
+  const displayRequest =
+    verified === 'failed' ? null : verified === 'completed' ? 'completed' : request;
+  async function run(
+    kind: 'creating' | 'loading',
+    operation: (id: string) => Promise<'completed' | 'failed'>,
+  ) {
+    if (lock.current && !(verified === 'failed' && requestId.current === activeId)) return;
+    lock.current = true;
+    const id = `${scope}:${++sequence.current}`;
+    requestId.current = id;
+    setActiveId(id);
+    setFailed(false);
+    setRequest(kind);
+    try {
+      if ((await operation(id)) === 'failed' && id === requestId.current) {
+        lock.current = false;
+        setFailed(true);
+        setRequest(null);
+      }
+    } catch {
+      if (id === requestId.current) setRequest('verifying');
+    }
+  }
+  const latest = view.status === 'ready' ? view.latestSave : undefined;
+  const busy = displayRequest !== null || view.status === 'querying';
+  return (
+    <Dialog title="邮苑物语">
+      {view.status === 'querying' && <p role="status">正在查询存档</p>}
+      {view.status === 'failed' && <p role="alert">{saveErrorText[view.errorCode]}</p>}
+      {(failed || verified === 'failed') && view.status !== 'failed' && (
+        <p role="alert">未能启动游戏，请重试。</p>
+      )}
+      {view.status === 'ready' &&
+        (latest ? (
+          <div className="campus-card">
+            <strong>{latest.name}</strong>
+            <p>
+              {latest.semester} · 第{latest.day}天 · {latest.time}
+            </p>
+            <p>保存时间 {latest.updatedAt}</p>
+          </div>
+        ) : (
+          <p>没有可继续的存档。</p>
+        ))}
+      {displayRequest && (
+        <p role="status">
+          {displayRequest === 'creating'
+            ? '正在创建新游戏'
+            : displayRequest === 'loading'
+              ? '正在读取存档'
+              : displayRequest === 'completed'
+                ? '已核实成功，正在进入游戏'
+                : '正在等待应用核实操作结果'}
+        </p>
+      )}
+      <div className="campus-actions">
+        <button disabled={busy} onClick={() => void run('creating', onNewGame)}>
+          开始新游戏
+        </button>
+        <button
+          disabled={busy || !latest}
+          onClick={() => {
+            if (latest) void run('loading', (id) => onContinue(latest.id, id));
+          }}
+        >
+          继续游戏
+        </button>
+        <button disabled={busy} onClick={onManageSaves}>
+          存档管理
+        </button>
+        {view.status === 'failed' && (
+          <button disabled={busy} onClick={onRetryQuery}>
+            重新查询
+          </button>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
+type ConflictRecovery = {
+  dirty: boolean;
+  onReload: SaveOperation;
+  onCancel: () => void;
+};
+
+function ConflictActions({
+  dirty,
+  onReload,
+  onCancel,
+  busy,
+  canReload,
+}: ConflictRecovery & {
+  busy: boolean;
+  canReload: boolean;
+}) {
+  const [confirm, setConfirm] = useState(false);
+  const unavailable = busy || !canReload;
+  if (confirm && (unavailable || !dirty)) setConfirm(false);
+  return (
+    <>
+      <div className="campus-actions">
+        <button disabled={unavailable} onClick={() => (dirty ? setConfirm(true) : void onReload())}>
+          重新读取
+        </button>
+        <button
+          disabled={busy}
+          onClick={() => {
+            setConfirm(false);
+            onCancel();
+          }}
+        >
+          取消
+        </button>
+      </div>
+      {confirm && !unavailable && (
+        <div className="campus-confirm" role="group" aria-label="确认重新读取">
+          <p>重新读取存档将丢失当前未保存的进度，确定继续吗？</p>
+          <button
+            onClick={() => {
+              setConfirm(false);
+              void onReload();
+            }}
+          >
+            确认重新读取
+          </button>
+          <button onClick={() => setConfirm(false)}>取消重新读取</button>
+        </div>
+      )}
+    </>
+  );
+}
 export function SavePanel({
   view,
   onSave,
@@ -152,7 +359,7 @@ export function SavePanel({
   onClose,
 }: {
   view: SaveView;
-  onSave: SaveOperation;
+  onSave?: SaveOperation;
   onLoad: (save: SaveSummary) => Promise<void> | void;
   onDelete: (save: SaveSummary) => Promise<void> | void;
   onReload: SaveOperation;
@@ -160,20 +367,17 @@ export function SavePanel({
   onClose: () => void;
 }) {
   const [pending, setPending] = useState(false);
-  const [confirmReload, setConfirmReload] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [confirmation, setConfirmation] = useState<{
     kind: 'load' | 'delete';
     save: SaveSummary;
   } | null>(null);
   const lock = useRef(false);
-  const busy = pending || view.status === 'saving' || view.status === 'loading';
+  // A rejected command stays locked until App takes over verification.
+  if (unconfirmed && view.status === 'verifying') setUnconfirmed(false);
+  const verifying = view.status === 'verifying' || unconfirmed;
+  const busy = pending || verifying || view.status === 'saving' || view.status === 'loading';
   const disabled = busy || view.challengeActive || view.status === 'conflict';
-  if (
-    confirmReload &&
-    (view.status !== 'conflict' || view.challengeActive || !view.dirty || busy)
-  ) {
-    setConfirmReload(false);
-  }
   const target = confirmation && view.saves.find((save) => save.id === confirmation.save.id);
   const validConfirmation =
     confirmation && !disabled && target?.revision === confirmation.save.revision
@@ -184,57 +388,38 @@ export function SavePanel({
     setConfirmation(null);
   }
   async function run(operation: SaveOperation) {
-    if (lock.current) return;
+    if (lock.current || busy || view.challengeActive) return;
     lock.current = true;
     setPending(true);
     try {
       await operation();
     } catch {
-      /* App reports failures through view status. */
+      setUnconfirmed(true);
     } finally {
       lock.current = false;
       setPending(false);
     }
   }
   return (
-    <Dialog title="存档管理" onClose={onClose}>
-      <p role="status">
-        {statusText[view.status]}
-        {view.dirty ? ' · 有未保存进度' : ''}
-      </p>
+    <Dialog title="存档管理" onClose={busy ? undefined : onClose}>
+      <SaveIndicator status={verifying ? 'verifying' : view.status} dirty={view.dirty} />
+      {view.errorCode && <p role="alert">{saveErrorText[view.errorCode]}</p>}
       {view.challengeActive && <p>挑战期间无法保存、读取或删除。</p>}
       {view.status === 'conflict' ? (
-        <div className="campus-actions">
-          <button
-            disabled={busy || view.challengeActive}
-            onClick={() => (view.dirty ? setConfirmReload(true) : void run(onReload))}
-          >
-            重新读取
-          </button>
-          <button disabled={busy} onClick={onCancelConflict}>
-            取消
-          </button>
-          {confirmReload && (
-            <div className="campus-confirm" role="group" aria-label="确认重新读取">
-              <p>重新读取存档将丢失当前未保存的进度，确定继续吗？</p>
-              <button
-                disabled={busy || view.challengeActive}
-                onClick={() => {
-                  setConfirmReload(false);
-                  void run(onReload);
-                }}
-              >
-                确认重新读取
-              </button>
-              <button onClick={() => setConfirmReload(false)}>取消重新读取</button>
-            </div>
-          )}
-        </div>
+        <ConflictActions
+          dirty={view.dirty}
+          busy={busy}
+          canReload={!view.challengeActive}
+          onReload={() => run(onReload)}
+          onCancel={onCancelConflict}
+        />
       ) : (
         <>
-          <button disabled={disabled} onClick={() => void run(onSave)}>
-            手动保存
-          </button>
+          {onSave && (
+            <button disabled={disabled} onClick={() => void run(onSave)}>
+              手动保存
+            </button>
+          )}
           {view.saves.length === 0 && <p>暂无存档</p>}
           {view.saves.map((save) => (
             <div className="campus-card" key={save.id}>
@@ -268,6 +453,9 @@ export function SavePanel({
             确认{validConfirmation.kind === 'load' ? '读取' : '删除'}「{validConfirmation.save.name}
             」吗？
           </p>
+          {validConfirmation.kind === 'load' && view.dirty && (
+            <p>读取存档将丢失当前未保存的进度。</p>
+          )}
           <button
             onClick={() => {
               const item = validConfirmation;
@@ -288,44 +476,84 @@ export type ChallengeInvitation = {
   courseName: string;
   game: { kind: '2048'; targetTile: number } | { kind: 'runner'; durationSeconds: number };
 };
+export type ChallengeAcceptance =
+  'started' | 'checkpoint-failed' | 'checkpoint-conflict' | 'checkpoint-unconfirmed';
+
 export function ChallengeInvite({
   invitation,
   onAccept,
   onDecline,
+  recovery,
+  resolution,
 }: {
   invitation: ChallengeInvitation;
-  onAccept: () => 'started' | 'checkpoint-failed' | Promise<'started' | 'checkpoint-failed'>;
+  onAccept: (requestId: string) => ChallengeAcceptance | Promise<ChallengeAcceptance>;
   onDecline: () => void;
+  recovery?: ConflictRecovery;
+  resolution?: OperationResolution | null;
 }) {
   const locked = useRef(false);
+  const scope = useId();
+  const sequence = useRef(0);
+  const requestId = useRef('');
+  const recoveryLock = useRef(false);
+  const [recovering, setRecovering] = useState(false);
   const [acceptState, setAcceptState] = useState<
-    'idle' | 'pending' | 'failed' | 'started' | 'unknown'
+    'idle' | 'pending' | 'failed' | 'started' | 'unknown' | 'conflict'
   >('idle');
+  const [activeId, setActiveId] = useState('');
+  const verified =
+    (acceptState === 'unknown' || acceptState === 'conflict') &&
+    !recovering &&
+    resolution?.requestId === activeId
+      ? resolution.outcome
+      : null;
+  const displayState =
+    verified === 'failed' ? 'failed' : verified === 'completed' ? 'started' : acceptState;
   async function accept() {
-    if (locked.current) return;
+    if (locked.current && !(verified === 'failed' && requestId.current === activeId)) return;
     locked.current = true;
+    const id = `${scope}:${++sequence.current}`;
+    requestId.current = id;
+    setActiveId(id);
     setAcceptState('pending');
     try {
-      const result = await onAccept();
+      const result = await onAccept(id);
+      if (id !== requestId.current) return;
       if (result === 'checkpoint-failed') {
         locked.current = false;
         setAcceptState('failed');
-      } else {
-        setAcceptState('started');
-      }
+      } else if (result === 'checkpoint-conflict') setAcceptState('conflict');
+      else setAcceptState(result === 'started' ? 'started' : 'unknown');
     } catch {
-      setAcceptState('unknown');
+      if (id === requestId.current) setAcceptState('unknown');
+    }
+  }
+  async function recover(operation: SaveOperation) {
+    if (recoveryLock.current) return;
+    recoveryLock.current = true;
+    const id = requestId.current;
+    setRecovering(true);
+    try {
+      await operation();
+    } catch {
+      if (id === requestId.current) setAcceptState('unknown');
+    } finally {
+      recoveryLock.current = false;
+      setRecovering(false);
     }
   }
   function choose(action: () => void) {
-    if (!locked.current) {
+    if (!locked.current || (verified === 'failed' && requestId.current === activeId)) {
       locked.current = true;
+      requestId.current = '';
       action();
     }
   }
   const game = invitation.game;
+  const disabled = displayState !== 'idle' && displayState !== 'failed';
   return (
-    <Dialog title="课堂挑战" onClose={() => choose(onDecline)}>
+    <Dialog title="课堂挑战" onClose={disabled ? undefined : () => choose(onDecline)}>
       <p>
         {invitation.courseName} · {game.kind === '2048' ? '2048' : '火柴人跑酷'}
       </p>
@@ -336,25 +564,33 @@ export function ChallengeInvite({
       </p>
       <p>{game.kind === '2048' ? '使用方向键移动方块。' : '按空格键跳跃。'}</p>
       <div className="campus-actions">
-        <button
-          disabled={
-            acceptState === 'pending' || acceptState === 'started' || acceptState === 'unknown'
-          }
-          onClick={() => void accept()}
-        >
+        <button disabled={disabled} onClick={() => void accept()}>
           接受挑战
         </button>
-        <button
-          disabled={
-            acceptState === 'pending' || acceptState === 'started' || acceptState === 'unknown'
-          }
-          onClick={() => choose(onDecline)}
-        >
+        <button disabled={disabled} onClick={() => choose(onDecline)}>
           放弃挑战
         </button>
       </div>
-      {acceptState === 'failed' && <p role="status">保存检查点失败，请重试或关闭邀请。</p>}
-      {acceptState === 'unknown' && <p role="status">挑战启动状态无法确认，请等待应用处理。</p>}
+      {displayState === 'pending' && <p role="status">正在保存挑战检查点</p>}
+      {displayState === 'started' && <p role="status">挑战已启动</p>}
+      {displayState === 'failed' && <p role="status">保存检查点失败，请重试或关闭邀请。</p>}
+      {displayState === 'unknown' && <p role="status">挑战启动状态无法确认，请等待应用处理。</p>}
+      {displayState === 'conflict' && (
+        <>
+          <p role="status">
+            {recovering ? '正在处理存档冲突' : '存档发生版本冲突，挑战尚未启动。'}
+          </p>
+          {recovery && (
+            <ConflictActions
+              dirty={recovery.dirty}
+              busy={recovering}
+              canReload
+              onReload={() => recover(recovery.onReload)}
+              onCancel={() => void recover(recovery.onCancel)}
+            />
+          )}
+        </>
+      )}
     </Dialog>
   );
 }
@@ -370,20 +606,22 @@ export function ChallengeResultView({
   score: number;
   outcome: 'success' | 'failure';
   rewards: readonly { label: string; value: number }[];
-  saveStatus: 'idle' | 'saving' | 'saved' | 'save-failed';
+  saveStatus: 'idle' | 'saving' | 'saved' | 'save-failed' | 'verifying' | 'conflict';
   onRetrySave: SaveOperation;
   onClose: () => void;
 }) {
   const lock = useRef(false);
   const [retrying, setRetrying] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  if (unconfirmed && saveStatus === 'verifying') setUnconfirmed(false);
   async function retry() {
-    if (lock.current || saveStatus !== 'save-failed') return;
+    if (lock.current || unconfirmed || saveStatus !== 'save-failed') return;
     lock.current = true;
     setRetrying(true);
     try {
       await onRetrySave();
     } catch {
-      /* App retains the failure status. */
+      setUnconfirmed(true);
     } finally {
       lock.current = false;
       setRetrying(false);
@@ -405,11 +643,17 @@ export function ChallengeResultView({
         <p>暂无奖励</p>
       )}
       {(saveStatus === 'saving' || retrying) && <p role="status">保存中</p>}
-      {saveStatus === 'saved' && !retrying && <p role="status">已保存</p>}
-      {saveStatus === 'save-failed' && !retrying && (
+      {saveStatus === 'saved' && !retrying && !unconfirmed && <p role="status">已保存</p>}
+      {(saveStatus === 'verifying' || unconfirmed) && (
+        <p role="status">正在核实保存结果，奖励仍显示在这里。</p>
+      )}
+      {saveStatus === 'conflict' && (
+        <p role="status">存档版本冲突，奖励仍显示在这里。请在存档管理中处理冲突。</p>
+      )}
+      {saveStatus === 'save-failed' && !retrying && !unconfirmed && (
         <p role="status">保存失败，奖励仍显示在这里。</p>
       )}
-      {(saveStatus === 'save-failed' || retrying) && (
+      {((saveStatus === 'save-failed' && !unconfirmed) || retrying) && (
         <button disabled={retrying || saveStatus !== 'save-failed'} onClick={() => void retry()}>
           重试保存
         </button>

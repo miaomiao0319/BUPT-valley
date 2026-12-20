@@ -2,9 +2,9 @@
 
 - 负责人：D（真实 GitHub 账号 TBD）
 - 职责：UI与小游戏
-- 当前阶段：D-P0-07 已合并；校园 V0 菜单、存档、挑战与结果界面可在 Mock 预览中体验，等待浏览器验收与正式联调。
-- 当前任务：PR #11 校园 UI 审核修复；原项目 BUPT-valley-clone，分支 D-llf。
-- 最近更新：2026-12-17
+- 当前阶段：D 模块 V0 集成修复阶段一。启动、存档和课堂交互组件完成本地实现与自动化验证。阶段一正式 App 接入及浏览器人工验收待完成。
+- 当前任务：D-FIX-01 至 D-FIX-04，原项目 BUPT-valley-clone，分支 D-llf。
+- 最近更新：2026-12-19
 
 ## 当前可用功能
 2048 和跑酷具备纯规则、独立 UI、暂停及退出处理。用户此前报告两款游戏的九项浏览器人工验收通过。PR #5 指针焦点修复已由成员 D 完成浏览器人工验收，四项全部通过。正式公共契约与完整 P0 集成验收待完成。
@@ -32,13 +32,13 @@ App 可在 start 后立即 abort。挂载前中止同步回传 failure/aborted�
 本机 npm test Web 101 项、server 4 项通过；typecheck、lint、format:check、build 和共享文档检查通过。独立预览的浏览器人工验收待成员 D 完成。
 
 ## 公开接口
-设计基准见 UI_GUIDELINES、UI_INTERFACE、MINIGAME_INTERFACE、APPLICATION_INTERFACE、GAMEPLAY_INTERFACE、INTEGRATION_PLAN；实际代码/Schema 未冻结，M0 联合完成。
+设计基准见 UI_GUIDELINES、UI_INTERFACE、MINIGAME_INTERFACE、APPLICATION_INTERFACE、GAMEPLAY_INTERFACE、INTEGRATION_PLAN。D 的阶段一组件接入见本文末尾；业务状态仍由 App 协调。
 
 ## 对其他成员的影响
 按 TEAM_ROLES 及公共契约；实际变更待任务发生。
 
 ## 当前依赖
-A 的 React/Vite 底座已合并至 main 并同步到 D-llf；测试使用 Vitest。正式公共契约及应用协调层尚未完成。
+A 的 App 原型已挂载 CampusUI 和 MiniGameHost。阶段一经同步基于 main `86c61e8` 开发。C PR #15 的 Handoff 用于设计接入，当前分支未合入该 PR。
 
 ## 本次 PR #5 复审修复（2026-12-15）
 
@@ -137,3 +137,26 @@ D-P0-07 独立实现及验收完成，等待 PR 审核。正式共享契约适�
 - 集中预览入口：/src/ui/preview.html。
 - 当前采用 Mock 数据进行独立交互验证，正式 App、B 的课程结算、C 的存档及小游戏启动流程仍待联合接入。
 - D 的主要 V0 独立界面开发完成，下一阶段进入正式系统联调。
+
+## 2026-12-19 · D-FIX-01 至 D-FIX-04
+
+| 任务 | 阶段一交付 | A 接入点 |
+| --- | --- | --- |
+| D-FIX-01 | 复用 CampusUI、GameMenu、SavePanel、ChallengeInvite 和 ChallengeResultView。启动、存档和挑战使用同一套面板。 | 在 `app/PrototypeIntegration.tsx` 逐步替换内嵌控制和反馈。练习入口保留在开发或调试模式。模式切换、输入和计时由 App 协调。 |
+| D-FIX-02 | GameStartScreen 展示查询、最近有效档、空列表和错误。创建与读取期间防止重复提交。 | 传入 StartupView，实现查询、创建、继续、管理回调。App 生成唯一 ID 建档，读取校验并完整恢复成功后才采用返回的版本。C 的列表仅返回有效档，空列表只能表述为没有可继续的存档。 |
+| D-FIX-03 | CampusUI 接受 `saveFeedback`，同时展示外部保存状态和 dirty。SavePanel 支持菜单内管理及启动时只读档或删除、新旧版本确认失效、损坏和不兼容错误、冲突重读与取消。 | 从实际存储结果更新 `status`、`dirty` 和 `errorCode`，串行处理自动与手动保存。冲突时停写，取消时保留未保存进度。确认重读后先处理旧会话及锁，再恢复最新存档。 |
+| D-FIX-04 | 挑战邀请展示检查点保存中、明确失败、冲突、待核实和已启动。结果组件保留外部奖励，重试仅调用保存回调。 | App 仲裁检查点与挑战生命周期，成功保存后才启动真实小游戏。明确未提交才可使用原 challengeId 重试。冲突恢复先协调旧挑战和独占权，放弃与技术中断分别交由 B 处理。 |
+
+- `GameStartScreen.onNewGame(requestId)` 和 `onContinue(saveId, requestId)` 返回 `completed` 或 `failed`。异常导致结果不明时界面锁定。App 核实后按原请求回传 `resolution={{ requestId, outcome: 'failed' | 'completed' }}`，明确失败可重试，成功保持锁定并由 App 进入游戏。普通查询状态更新不会解锁。
+- `ChallengeInvite.onAccept(requestId)` 返回 `started`、`checkpoint-failed`、`checkpoint-conflict` 或 `checkpoint-unconfirmed`。结果不明或冲突处理后，App 使用同一请求 ID 明确回传 `resolution`，确认未提交时返回 failed 授权原 challengeId 重试，确认已启动时返回 completed 并保持锁定。冲突可提供 `recovery` 的 `dirty`、`onReload`、`onCancel`，回调完成本身不会解除锁。取消重读、挑战机会及恢复成功后的挑战处理由 App/B 决定。
+- App 对每个新挑战以 challengeId 作为 ChallengeInvite 的 React key，启动界面每次独立挂载。请求 ID 由组件按实例生成，App 必须同时关联并验证当前会话、challengeId 和 requestId，再执行任何异步持久化、启动或状态更新。旧会话结果及旧请求回传必须丢弃。
+- `SavePanel` 和 `ChallengeResultView` 正常操作由 App 提供最终状态；未分类的回调拒绝保持锁定，由 App 接管 `verifying` 后转入确定状态。奖励成功与保存成功分别显示，重试保存使用已结算快照。D 不访问仓储、不写业务状态，也不生成存档或挑战 ID。
+- C Handoff 参考 `origin/C-wyf` 的 `206740e`。错误显示匹配 C 的内部结果代码。正式启动、检查点及恢复继续用主线实际接口，由 A 接入；C PR #15 合入后再按其实现复核异常保护，未引用其未合入代码。
+- Windows、Node v24.24.0、npm 11.21.3。全项目测试 Web 119 项、Server 4 项全部通过。前后端类型检查、Lint、Prettier、Web build 和三项文档检查通过。Web build 保留已有的大分块警告。PR Docs 和 Contract Changes 以已提交基线为范围，阶段一未提交差异另核对。
+- 独立开发预览可通过 Vite `/src/ui/preview.html` 访问。HTTP 已验证，预览为 Mock。当前尚缺浏览器人工交互复验及正式 App 的启动、恢复和课堂冲突验收。
+
+## 2026-12-19 · 阶段一复审修复
+
+- 奖励弹窗可以关闭。App 必须在弹窗之外持有已结算结果、保存状态和异步保存任务，通过 CampusUI 的 saveFeedback 与 SavePanel 持续反馈，重新打开时传入同一已结算结果。只允许重试保存，不得再次结算。
+- GameMenu 的 onSave、onLoad 语义由 App 定义。预览中均仅打开 SavePanel；若 App 的 onSave 直接写入，必须传入实时 saveStatus，saving、loading、verifying、conflict 及挑战中禁用。读取入口用于打开安全管理面板，实际读取仍受 SavePanel 与 App 校验约束。
+- 预览可选择核实为未提交或已完成，启动和课堂检查点异常后会模拟 App 回传对应请求的核实结果。该演示不代表 App、B 或 C 的正式联调已完成。

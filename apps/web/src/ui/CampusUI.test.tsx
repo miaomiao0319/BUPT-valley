@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { CampusUI, type CampusData } from './CampusUI';
+import type { SaveStatus } from './CampusOverlays';
 
 afterEach(cleanup);
 const data: CampusData = {
@@ -33,6 +34,25 @@ test('HUD reads props, updates and sends external actions without mutation', () 
   );
   expect(screen.getByText(/10:00/)).toBeTruthy();
   expect(data).toStrictEqual(before);
+});
+
+test('HUD updates unobtrusive save feedback independently from the dirty flag', () => {
+  const props = { data, onAction: vi.fn(), onPanelChange: vi.fn() };
+  const view = render(<CampusUI {...props} saveFeedback={{ status: 'idle', dirty: false }} />);
+  expect(screen.queryByRole('status')).toBeNull();
+  const feedback: [SaveStatus, boolean, string][] = [
+    ['idle', true, '有未保存进度'],
+    ['saving', true, '保存中 · 有未保存进度'],
+    ['saved', false, '已保存'],
+    ['save-failed', true, '保存失败 · 有未保存进度'],
+    ['conflict', true, '存档版本冲突 · 有未保存进度'],
+    ['verifying', true, '正在核实保存结果 · 有未保存进度'],
+  ];
+  for (const [status, dirty, label] of feedback) {
+    view.rerender(<CampusUI {...props} saveFeedback={{ status, dirty }} />);
+    expect(screen.getByRole('status').textContent).toBe(label);
+  }
+  expect(props.onAction).not.toHaveBeenCalled();
 });
 test('course panel opens, shows attendance and progress and closes', () => {
   const panel = vi.fn();
