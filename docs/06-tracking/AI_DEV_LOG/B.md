@@ -77,3 +77,19 @@ Issue/PR：B-P0-03，PR #6（feat/B-P0-03-clock）。
 - Base PR commit: 16eeb7e63f2d56842713a6f7be022e131d58e6e6
 - Actual local checks: 78/78 B independent tests, format:check, lint, web typecheck, npm test, build passed.
 - This does not claim actual App/C/D checkpoint integration or browser acceptance; no shared contracts changed.
+
+## V0 / 2026-12-20 · 试玩业务规则复核
+
+- 目标：睡觉/日终、业务错误、课堂挑战及奖励、暂停边界、设计文档差异；关联 B-P0-03/04/05/06/07/08/09/10/12。
+- AI 使用：ChatGPT 读取实际 main ZIP、B 源码/测试、A 原型调用和共享文档，定位休息失败误导、确认现有 sleep 和课堂命令，生成新增 Node 回归与接入说明。Prompt 摘要：复用已有规则，验证满体力可睡、准确失败原因、签到与挑战奖励独立，暂停接口等 A 明确，不改其他模块。
+- 人工参与：成员 B 提供团队 V0 反馈与当前 main ZIP，待人工复验和提交；未假称真实远程审核、合并或下游实现。
+- 变更：apps/web/src/gameplay/p0/v0-feedback.node-test.mjs、V0_FEEDBACK_HANDOFF.md、本日志及 Handoff。已有业务实现满足本轮可复验的范围，因此不重复改写生产代码。
+- 实际执行：Node 24.24.0，在上传归档解压隔离目录运行随机数/时钟/资源/P0原测试及 V0 新增测试，共91/91通过（78+13）。A 原型只做静态调用核对；未做浏览器联调、尝试 npm ci --offline --ignore-scripts，缓存缺少 zod-validation-error（ENOTCACHED），未能安装依赖；全仓 lint、typecheck、Vitest、build 尚未运行，实际提交前按仓库命令复验。
+- 发现：A lifeAction 无条件附加地点提示；B 已区分 ALREADY_FULL 与 WRONG_LOCATION。A 操作区无睡觉入口；接口、错误映射、课堂流程及文档差异已交接说明。正式暂停接口和共享契约待 A/受影响成员确认。
+- PR：建议 feat/B-V0-gameplay-review，由成员 B 提交，C 或其他非作者评审；真实 PR 号待创建。
+
+### Local submission checks (2026-12-20)
+
+- Actual base: def496a5b81abcf85f260192a9f9434e6941ff43.
+- Executed: B independent tests, npm ci, format:check, lint, typecheck, test, build and shared-docs: all exited 0.
+- No browser acceptance or review/merge is claimed.
