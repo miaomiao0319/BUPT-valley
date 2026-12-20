@@ -85,6 +85,7 @@ export function Game({
   challengeId,
   registerRuntime,
   onActivityChange,
+  focusManagedExternally = false,
 }: {
   kind: '2048' | 'runner';
   options: Options;
@@ -93,6 +94,7 @@ export function Game({
   challengeId?: string;
   registerRuntime?: (challengeId: string, runtime: GameRuntime) => () => void;
   onActivityChange?: (activity: GameActivity) => void;
+  focusManagedExternally?: boolean;
 }) {
   const [fixedOptions] = useState(() => ({ ...options }));
   const optionsSnapshot = fixedOptions;
@@ -177,6 +179,14 @@ export function Game({
   useEffect(() => {
     container.current?.focus({ preventScroll: true });
   }, []);
+  const wasExternallyPaused = useRef(externalPaused);
+  useLayoutEffect(() => {
+    const resuming = wasExternallyPaused.current && !externalPaused;
+    wasExternallyPaused.current = externalPaused;
+    if (focusManagedExternally && resuming && !paused && !confirm && !ended.current) {
+      container.current?.focus({ preventScroll: true });
+    }
+  }, [externalPaused, focusManagedExternally, paused, confirm]);
   useEffect(() => {
     last.current = null;
     if (ended.current) return;
@@ -204,7 +214,10 @@ export function Game({
     }
     function blur() {
       lostFocus.current = true;
-      pause();
+      if (focusManagedExternally) {
+        last.current = null;
+        runner?.pause();
+      } else pause();
       runner?.keyUp();
     }
     function keydown(e: KeyboardEvent) {
@@ -301,7 +314,7 @@ export function Game({
       document.removeEventListener('visibilitychange', visibility);
       last.current = null;
     };
-  }, [game, runner, blocked, optionsSnapshot, result, session.error, end]);
+  }, [game, runner, blocked, optionsSnapshot, result, session.error, end, focusManagedExternally]);
   function toggle() {
     if (ended.current || externalPaused || confirm) return;
     last.current = null;
@@ -326,7 +339,11 @@ export function Game({
       tabIndex={-1}
       onPointerDown={focusPlayArea}
       onBlur={(event) => {
-        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+        if (
+          event.relatedTarget &&
+          !event.currentTarget.contains(event.relatedTarget) &&
+          !(focusManagedExternally && externalPaused)
+        ) {
           lostFocus.current = true;
           last.current = null;
           runner?.pause();

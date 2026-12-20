@@ -9,6 +9,7 @@ import {
 } from './settlement.js';
 import {
   checkInEnd,
+  checkInStart,
   isCourseId,
   isInt,
   isObject,
@@ -184,7 +185,7 @@ export function validateSnapshot(input: unknown): Result<State> {
         session.day > clock.day ||
         (session.day === clock.day &&
           semester.status !== 'completed' &&
-          clock.minuteOfDay < session.startMinute);
+          clock.minuteOfDay < checkInStart(session));
       if (r.attendance === 'pending' || r.attendance === 'absent') {
         if (
           (r.attendance === 'pending' && expired) ||
