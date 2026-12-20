@@ -127,6 +127,7 @@ export function PrototypeIntegration({ application }: { application: GameApplica
       data: {
         schemaVersion: 1,
         contentVersion: 'integration-playtest-1',
+        appWriteId: crypto.randomUUID(),
         world,
         game: gameplay.getSnapshot(),
       },
@@ -314,6 +315,25 @@ export function PrototypeIntegration({ application }: { application: GameApplica
         return;
       }
       if (
+        uncertainWrite.current &&
+        latest.ok &&
+        latest.data.revision === (pending.expectedRevision ?? 0) + 1 &&
+        JSON.stringify(latest.data.data) === JSON.stringify(pending.data)
+      ) {
+        revisionRef.current = latest.data.revision;
+        setRevision(latest.data.revision);
+        pendingWrite.current = null;
+        uncertainWrite.current = false;
+        saveErrorRef.current = null;
+        setSaveError(null);
+        setStatus('上次保存成功');
+        if (challengePhase.current === 'checkpoint') startSavedChallenge();
+        else if (challengePhase.current === 'reward') {
+          setChallengeSave('saved');
+          releaseLock.current?.();
+          releaseLock.current = null;
+        }
+      } else if (
         (latest.ok && latest.data.revision === pending.expectedRevision) ||
         (!latest.ok && latest.error.code === 'SAVE_NOT_FOUND' && pending.expectedRevision === null)
       ) {

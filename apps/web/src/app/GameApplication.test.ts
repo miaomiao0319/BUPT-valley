@@ -141,3 +141,45 @@ test('advances injected gameplay only during visible exploration and resets the 
   expect(advanceTime).toHaveBeenCalledTimes(3);
   expect(cancel).toHaveBeenCalled();
 });
+
+test('campus map blocks movement, interactions and clock without changing an existing pause', async () => {
+  let frame: FrameRequestCallback = () => {};
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    frame = callback;
+    return 1;
+  });
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  const [x, z] = toWorld(...sites.find((site) => site.id === 'teaching')!.approach);
+  const setEnabled = vi.fn();
+  const advanceTime = vi.fn();
+  vi.mocked(createWorld).mockResolvedValue({
+    dispose: vi.fn(),
+    setEnabled,
+    setFirstPerson: vi.fn(),
+    visit: vi.fn(),
+    showOverview: vi.fn(),
+    getSnapshot: () => ({ sceneId: 'shahe-campus', position: [x, 0.73, z], rotationY: 0 }),
+    restoreSnapshot: vi.fn(),
+  });
+  const app = new GameApplication({ advanceTime });
+  await app.initialize(document.createElement('div'));
+  frame(100);
+  frame(120);
+  app.setMapOpen(true);
+  expect(setEnabled).toHaveBeenLastCalledWith(false);
+  expect(app.requestInteraction()).toBe(false);
+  frame(5000);
+  expect(advanceTime).toHaveBeenCalledTimes(1);
+  app.setMapOpen(false);
+  expect(setEnabled).toHaveBeenLastCalledWith(true);
+  frame(9000);
+  frame(9030);
+  expect(advanceTime).toHaveBeenLastCalledWith(30);
+  expect(app.requestInteraction()).toBe(true);
+  app.setMode('PAUSED');
+  app.setMapOpen(true);
+  app.setMapOpen(false);
+  expect(app.getMode()).toBe('PAUSED');
+  expect(setEnabled).toHaveBeenLastCalledWith(false);
+  app.dispose();
+});

@@ -179,6 +179,14 @@ export function Game({
   useEffect(() => {
     container.current?.focus({ preventScroll: true });
   }, []);
+  const wasExternallyPaused = useRef(externalPaused);
+  useLayoutEffect(() => {
+    const resuming = wasExternallyPaused.current && !externalPaused;
+    wasExternallyPaused.current = externalPaused;
+    if (focusManagedExternally && resuming && !paused && !confirm && !ended.current) {
+      container.current?.focus({ preventScroll: true });
+    }
+  }, [externalPaused, focusManagedExternally, paused, confirm]);
   useEffect(() => {
     last.current = null;
     if (ended.current) return;
@@ -331,7 +339,11 @@ export function Game({
       tabIndex={-1}
       onPointerDown={focusPlayArea}
       onBlur={(event) => {
-        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+        if (
+          event.relatedTarget &&
+          !event.currentTarget.contains(event.relatedTarget) &&
+          !(focusManagedExternally && externalPaused)
+        ) {
           lostFocus.current = true;
           last.current = null;
           runner?.pause();

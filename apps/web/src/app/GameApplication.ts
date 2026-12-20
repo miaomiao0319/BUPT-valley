@@ -52,7 +52,8 @@ export class GameApplication {
     for (const listener of this.locationListeners) listener();
   }
   requestInteraction() {
-    if (this.disposed || this.focusPaused || this.getMode() !== 'EXPLORING') return false;
+    if (this.disposed || this.focusPaused || this.mapOpen || this.getMode() !== 'EXPLORING')
+      return false;
     this.updateLocation();
     if (!this.location) return false;
     this.events.emit('interaction.requested', this.location);
@@ -67,14 +68,23 @@ export class GameApplication {
   private previousTime: number | undefined;
   private clock: GameplayClockPort | undefined;
   private focusPaused = document.visibilityState === 'hidden';
+  private mapOpen = false;
+  setMapOpen(open: boolean) {
+    if (this.disposed) return;
+    this.mapOpen = open;
+    this.previousTime = undefined;
+    this.syncWorldEnabled();
+  }
   private focusPauseListeners = new Set<() => void>();
   readonly isFocusPaused = () => this.focusPaused;
   readonly subscribeFocusPause = (listener: () => void) => {
     this.focusPauseListeners.add(listener);
-    return () => { this.focusPauseListeners.delete(listener); };
+    return () => {
+      this.focusPauseListeners.delete(listener);
+    };
   };
   private syncWorldEnabled() {
-    const enabled = this.getMode() === 'EXPLORING' && !this.focusPaused;
+    const enabled = this.getMode() === 'EXPLORING' && !this.focusPaused && !this.mapOpen;
     this.input.setEnabled(enabled);
     this.world?.setEnabled(enabled);
   }
@@ -86,7 +96,13 @@ export class GameApplication {
     for (const listener of [...this.focusPauseListeners]) listener();
   };
   resumeAfterFocusLoss() {
-    if (this.disposed || !this.focusPaused || document.visibilityState !== 'visible' || !document.hasFocus()) return false;
+    if (
+      this.disposed ||
+      !this.focusPaused ||
+      document.visibilityState !== 'visible' ||
+      !document.hasFocus()
+    )
+      return false;
     this.focusPaused = false;
     this.previousTime = undefined;
     this.syncWorldEnabled();
@@ -112,7 +128,12 @@ export class GameApplication {
   private tick = (now: number) => {
     if (this.disposed) return;
     this.updateLocation();
-    if (this.getMode() === 'EXPLORING' && !this.focusPaused && document.visibilityState === 'visible') {
+    if (
+      this.getMode() === 'EXPLORING' &&
+      !this.focusPaused &&
+      !this.mapOpen &&
+      document.visibilityState === 'visible'
+    ) {
       if (this.previousTime !== undefined && now >= this.previousTime) {
         this.clock?.advanceTime(now - this.previousTime);
       }

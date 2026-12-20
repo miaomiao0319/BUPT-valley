@@ -1,4 +1,4 @@
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import 'fake-indexeddb/auto';
 import { StrictMode } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -52,6 +52,10 @@ test('offers a location map and switches perspective without a building selector
   );
   fireEvent.click(screen.getByRole('button', { name: '关闭地图' }));
   expect(screen.queryByRole('img', { name: '校园地图和当前位置' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '暂停' }));
+  fireEvent.click(screen.getByRole('button', { name: '全校总览' }));
+  fireEvent.click(screen.getByRole('button', { name: '关闭地图' }));
+  expect(screen.getByRole('button', { name: '继续' })).toBeTruthy();
 });
 
 test('focus loss pauses an active minigame until the player resumes it', async () => {
@@ -59,12 +63,22 @@ test('focus loss pauses an active minigame until the player resumes it', async (
   render(<App />);
   fireEvent.click(await screen.findByRole('button', { name: '练习 2048' }));
   expect(screen.getByText(/练习模式/)).toBeTruthy();
+  const game = screen.getByRole('heading', { name: '2048 · 高等数学课堂挑战' }).closest('section')!;
   fireEvent.blur(window);
   expect(screen.getByRole('dialog', { name: '游戏已暂停' })).toBeTruthy();
+  fireEvent.blur(game, { relatedTarget: screen.getByRole('button', { name: '继续游戏' }) });
   fireEvent.focus(window);
   expect(screen.getByRole('dialog', { name: '游戏已暂停' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '继续游戏' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '游戏已暂停' })).toBeNull());
   expect(screen.getByText(/练习模式/)).toBeTruthy();
+  expect(within(game).getByRole('button', { name: '暂停' })).toBeTruthy();
+  expect(document.activeElement).toBe(game);
+  fireEvent.click(within(game).getByRole('button', { name: '暂停' }));
+  fireEvent.blur(window);
+  fireEvent.blur(game, { relatedTarget: screen.getByRole('button', { name: '继续游戏' }) });
+  fireEvent.focus(window);
+  fireEvent.click(screen.getByRole('button', { name: '继续游戏' }));
+  expect(within(game).getByRole('button', { name: '继续' })).toBeTruthy();
   vi.restoreAllMocks();
 });

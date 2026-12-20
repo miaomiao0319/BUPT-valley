@@ -7,6 +7,7 @@ import type { GameApplication } from './GameApplication';
 import { sites, toWorld } from '../world/CampusLayout';
 import { createGameplay } from '../gameplay/p0';
 import { createLocalSaveRepository } from '../infrastructure/localSaveRepository';
+import * as saveRepository from '../infrastructure/localSaveRepository';
 import { findInteractionLocation, type InteractionLocation } from './InteractionAreas';
 
 afterEach(async () => {
@@ -15,9 +16,28 @@ afterEach(async () => {
   await Dexie.delete('campus-tales-local');
 });
 
-test.each(['exit', 'reload', 'failed-reload'])(
+test.each(['exit', 'reload', 'failed-reload', 'lost-receipt', 'lost-receipt-conflict'])(
   'checkpoint conflict: %s keeps save and session safe',
   async (action) => {
+    let loseReceipt = false;
+    let checkpointWrites = 0;
+    const createRepository = saveRepository.createLocalSaveRepository;
+    const repositorySpy = vi
+      .spyOn(saveRepository, 'createLocalSaveRepository')
+      .mockImplementation((...args) => {
+        const repository = createRepository(...args);
+        const save = repository.save;
+        repository.save = async (request) => {
+          const result = await save(request);
+          if (loseReceipt && result.ok) {
+            loseReceipt = false;
+            checkpointWrites++;
+            throw new Error('simulated lost receipt');
+          }
+          return result;
+        };
+        return repository;
+      });
     let held = false;
     Object.defineProperty(navigator, 'locks', {
       configurable: true,
@@ -109,14 +129,55 @@ test.each(['exit', 'reload', 'failed-reload'])(
         loaded.data.data.game as unknown as ReturnType<typeof port.getSnapshot>
       ).courses.records.find((record) => record.sessionId === session.sessionId)?.attendance,
     ).toBe('attended');
-    const external = await other.save({
-      saveId: loaded.data.saveId,
-      name: '另一个页面',
-      data: loaded.data.data,
-      expectedRevision: loaded.data.revision,
-    });
+    const external = action.startsWith('lost-receipt')
+      ? loaded
+      : await other.save({
+          saveId: loaded.data.saveId,
+          name: '另一个页面',
+          data: loaded.data.data,
+          expectedRevision: loaded.data.revision,
+        });
     if (!external.ok) throw new Error(external.error.code);
+    if (action.startsWith('lost-receipt')) loseReceipt = true;
     fireEvent.click(screen.getByRole('button', { name: '接受挑战' }));
+    if (action.startsWith('lost-receipt')) {
+      const retry = await screen.findByRole('button', { name: '核对后重试保存' });
+      const before = port.getSnapshot();
+      const id = before.courses.records.find((item) => item.sessionId === session.sessionId)
+        ?.challenge?.challengeId;
+      expect(id).toBeTruthy();
+      const checkpoint = await other.load('integration-playtest');
+      if (!checkpoint.ok) throw new Error(checkpoint.error.code);
+      if (action === 'lost-receipt-conflict') {
+        const newer = await other.save({
+          saveId: checkpoint.data.saveId,
+          name: '其他会话',
+          data: checkpoint.data.data,
+          expectedRevision: checkpoint.data.revision,
+        });
+        if (!newer.ok) throw new Error(newer.error.code);
+        fireEvent.click(retry);
+        await waitFor(() =>
+          expect(screen.getAllByText(/存档冲突，请先读取/).length).toBeGreaterThan(0),
+        );
+        expect(screen.queryByText('课堂正式挑战')).toBeNull();
+        expect(await other.load('integration-playtest')).toEqual(newer);
+        other.close();
+        repositorySpy.mockRestore();
+        return;
+      }
+      fireEvent.click(retry);
+      await screen.findByText('课堂正式挑战');
+      expect(
+        port.getSnapshot().courses.records.find((item) => item.sessionId === session.sessionId)
+          ?.challenge?.challengeId,
+      ).toBe(id);
+      expect(await other.load('integration-playtest')).toEqual(checkpoint);
+      expect(checkpointWrites).toBe(1);
+      other.close();
+      repositorySpy.mockRestore();
+      return;
+    }
     const leave = await screen.findByRole('button', { name: '放弃挑战并返回校园' });
     expect(await other.load('integration-playtest')).toEqual(external);
     if (action === 'exit') fireEvent.click(leave);
@@ -138,6 +199,7 @@ test.each(['exit', 'reload', 'failed-reload'])(
           .courses.records.find((item) => item.sessionId === session.sessionId)?.challengeStatus,
       ).toBe('in-progress');
       other.close();
+      repositorySpy.mockRestore();
       return;
     }
     await waitFor(() => expect(held).toBe(false));
@@ -151,6 +213,7 @@ test.each(['exit', 'reload', 'failed-reload'])(
         .courses.records.find((item) => item.sessionId === session.sessionId)?.challengeStatus,
     ).toBe(action === 'exit' ? 'interrupted' : 'skipped');
     other.close();
+    repositorySpy.mockRestore();
   },
 );
 

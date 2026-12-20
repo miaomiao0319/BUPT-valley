@@ -105,6 +105,7 @@ export function App() {
         <button
           disabled={!ready}
           onClick={() => {
+            app.current?.setMapOpen(true);
             setMapOpen(true);
           }}
         >
@@ -114,7 +115,14 @@ export function App() {
       {mapOpen && (
         <div className="campus-map-overlay">
           <div className="campus-map-card">
-            <button onClick={() => setMapOpen(false)}>关闭地图</button>
+            <button
+              onClick={() => {
+                app.current?.setMapOpen(false);
+                setMapOpen(false);
+              }}
+            >
+              关闭地图
+            </button>
             <h2>沙河校区 · 校园地图</h2>
             <svg
               viewBox={`${mapBounds[0]} ${mapBounds[1]} ${mapBounds[2] - mapBounds[0]} ${mapBounds[3] - mapBounds[1]}`}
@@ -208,7 +216,12 @@ export function App() {
       )}
       {application && <PrototypeIntegration application={application} />}
       {focusPaused && (
-        <div className="focus-pause-overlay" role="dialog" aria-modal="true" aria-labelledby="focus-pause-title">
+        <div
+          className="focus-pause-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="focus-pause-title"
+        >
           <div className="focus-pause-card">
             <h2 id="focus-pause-title">游戏已暂停</h2>
             <p>返回游戏后，点击继续。离开期间不会推进游戏时间。</p>
