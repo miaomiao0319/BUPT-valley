@@ -221,6 +221,12 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthOptions) {
           {
             schemaVersion: Type.Integer({ minimum: 1 }),
             contentVersion: Type.String({ minLength: 1 }),
+            appWriteId: Type.Optional(
+              Type.String({
+                pattern:
+                  '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+              }),
+            ),
             world: Type.Record(Type.String(), Type.Unknown()),
             game: Type.Record(Type.String(), Type.Unknown()),
           },

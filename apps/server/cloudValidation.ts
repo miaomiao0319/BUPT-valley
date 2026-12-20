@@ -39,7 +39,14 @@ export async function createPlaytestCloudValidator() {
   return (input: unknown): input is CloudSnapshot => {
     if (
       !plain(input) ||
-      Object.keys(input).length !== 4 ||
+      Object.keys(input).some(
+        (key) => !['schemaVersion', 'contentVersion', 'world', 'game', 'appWriteId'].includes(key),
+      ) ||
+      ('appWriteId' in input &&
+        (typeof input.appWriteId !== 'string' ||
+          !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(
+            input.appWriteId,
+          ))) ||
       input.schemaVersion !== 1 ||
       input.contentVersion !== 'integration-playtest-1' ||
       !plain(input.world)

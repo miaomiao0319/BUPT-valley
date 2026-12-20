@@ -150,3 +150,8 @@ Compose TLS 测试启动独立 campus-m3-https，使用临时自签名证书作�
 
 修正明确业务拒绝导致旧 pending 无法更新、云端删除后保持冲突以及账号切换后的迟到结果反馈。新增4项同步边界测试，覆盖未提交超时重试、确定失败后更新、迟到成功只记原账号、采用云端后本地内容校验与删除保护。Web 19 文件128/128、B 独立78/78、后端15/15（新增并发失败登录、维护 CLI、旧 Schema 恢复），tsc/ESLint/Prettier、vite build 通过；大包告警仍在。单独的 apps/server/load-check.ts 在真实本地 HTTP/SQLite 上复验32竞争写、20读、8创建和20登录，P95分别51/27/14/27ms，单次小规模测试，无生产容量结论。
 两套本机 Compose 构建与重启成功。HTTPS 容器实际运行 db-maintenance.ts backup/restore-copy，原库 users/game_saves 与恢复副本一致、旧会话清空、重复目标拒绝。补齐 deploy/README.md，使用独立恢复副本，未切换活动库。未进行公网部署。C 当前提交仍为206740e，PR #15 未合并，M3 修改未提交/推送；正式 A/D 接入、共享契约、精确世界恢复与公网安全验收仍待完成。
+
+## PR #16 复验修复
+
+基于最新 main 95a8cd1 合并到 C-wyf。修复 appWriteId 在云请求 Schema、V0 校验、state_json 持久化和响应投影的兼容；新增可选 UUID 校验，旧无标识档通过。Dexie v3 账号内 legacyMappings 与新档事务创建，测试两页竞争仅创建一份、重试不覆盖、删除后拒绝复建。新增服务器标识往返/非法值/CAS 测试及客户端映射测试。独立副本 Web 152/152、B 独立92/92、Server16/16，tsc/build、变更文件 ESLint/Prettier 通过；Web 大包警告仍在。
+真实 Edge legacy-cloud-check.mjs 从最新 main 实际试玩页面点击保存，获得固定 integration-playtest 和 App 生成的 appWriteId。真实 HTTP 注册登录、显式导入账号 UUID 档、二次导入返回同 ID、云同步上传、下载、更新标识、旧版本409、下载另存、B 恢复及真实 GameApplication 世界恢复均通过；游客源记录完整不变。测试比较 JSON 不依赖属性顺序。App 的正式导入入口仍由 A 接入，未改 A/B/D 源码；公共契约待确认。

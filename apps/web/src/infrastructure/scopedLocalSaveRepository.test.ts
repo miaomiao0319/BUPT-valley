@@ -74,3 +74,70 @@ it('separates guest and account slots, rejects stale handles and copies guests o
       await Dexie.delete(name);
   }
 });
+
+it('imports the fixed legacy playtest ID once per account and never overwrites the mapped slot', async () => {
+  const base = 'legacy-mapping-test';
+  let active: string | null = null;
+  const guest = createScopedLocalSaveRepository(
+    null,
+    () => active,
+    () => true,
+    base,
+  );
+  const alice = createScopedLocalSaveRepository(
+    a,
+    () => active,
+    () => true,
+    base,
+  );
+  const second = createScopedLocalSaveRepository(
+    a,
+    () => active,
+    () => true,
+    base,
+  );
+  const marker = crypto.randomUUID(),
+    snapshot = { ...data, appWriteId: marker };
+  try {
+    const original = await guest.save({
+      saveId: 'integration-playtest',
+      name: 'legacy',
+      data: snapshot,
+      expectedRevision: null,
+    });
+    active = a;
+    const results = await Promise.all([
+      alice.importLegacyPlaytest(),
+      second.importLegacyPlaytest(),
+    ]);
+    expect(results.every((r) => r.ok)).toBe(true);
+    const ids = results.flatMap((r) => (r.ok ? [r.data.saveId] : []));
+    expect(new Set(ids).size).toBe(1);
+    const id = ids[0]!;
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(results.filter((r) => r.ok && r.data.created)).toHaveLength(1);
+    expect(await alice.load(id)).toMatchObject({ ok: true, data: { revision: 1, data: snapshot } });
+    const updated = await alice.save({
+      saveId: id,
+      name: 'new progress',
+      data: { ...snapshot, appWriteId: crypto.randomUUID() },
+      expectedRevision: 1,
+    });
+    expect(await alice.importLegacyPlaytest()).toEqual({
+      ok: true,
+      data: { saveId: id, created: false },
+    });
+    expect(await alice.load(id)).toEqual(updated);
+    active = null;
+    expect(await guest.load('integration-playtest')).toEqual(original);
+    active = a;
+    expect(await alice.delete(id, 2)).toMatchObject({ ok: true });
+    expect(await alice.importLegacyPlaytest()).toMatchObject({ error: { code: 'SAVE_NOT_FOUND' } });
+  } finally {
+    guest.close();
+    alice.close();
+    second.close();
+    await Dexie.delete(base);
+    await Dexie.delete(base + ':account:' + a);
+  }
+});

@@ -207,3 +207,9 @@ af88531 独立副本叠加 C 的导入修复。JSON 导入要求同步校验明�
 - apps/server/load-check.ts 为可重复的本机受控并发脚本，使用临时 SQLite 文件与真实 HTTP/真实 B 快照，随机端口，不访问任何正式用户或服务器。执行 node apps/server/load-check.ts。32 并发同 revision 更新 1 成功/31 冲突，20 并发读取全部成功，8 并发创建4成功/4容量拒绝，20 并发错误登录5返回401/15限流429。一次实际运行的 p95 分别为51/27/14/27ms，仅为该机器该批次测量，不能推断生产吞吐能力。
 - deploy/README.md 提供本地 HTTP/HTTPS 启动、账号及云存档接口、备份/恢复命令及切换边界。AUTH_DATABASE_PATH 可在人工批准恢复后指向独立副本；本轮没有修改活动数据文件。依赖审计依然是开发依赖4项中等、生产依赖0项（依赖锁无本轮新增变更）。
 - P0 PR #15 仍 open（206740e），最新 main 为 86c61e8。M3 工作区尚未提交；应在 P0 审查合并后以独立 PR 交付，避免扩大已有 PR 的评审范围。
+
+## PR #16 评审修复：V0 存档兼容（95a8cd1）
+
+- appWriteId 为当前 App 生成的可选 UUID 写入标识。云请求/响应 Schema、OpenAPI、V0 校验器、LocalSaveData 校验均接受并校验该字段；SQLite state_json 保留原值，读取重组完整数据。无字段的历史存档仍兼容；未知根字段仍拒绝。不使用 appWriteId 作为认证、版本替换或跳过 CAS 的条件。同步未知响应仍校验整个快照与预期云 revision；App 重试沿用其原标识。
+- 客户端云 ID 保持 UUID。A 在玩家登录且明确同意导入旧试玩档时调用 createScopedLocalSaveRepository(owner,currentOwner,validate).importLegacyPlaytest()。从游客库固定 integration-playtest 读取，业务/世界校验后在账号独立数据库内原子创建新 UUID 档及映射，返回 {saveId,created}；多页/重试返回同一 UUID，不重复创建或覆盖。Dexie v3 添加 legacyMappings 表，原 saves/deletedIds/backups 保留。created=false 表示已有导入，请提示继续此档或通过已有显式另存入口创建新档；旧游客进度更新不自动覆盖账号档。映射目标已删除则拒绝自动复建。跨设备的独立游客档需分别显式导入。
+- 下载时保留 appWriteId 原值，A 按已有读档规则共同恢复 B 与 A，后续真实写入生成新标识。正式共享字段及 App 启动调用仍由 A 确认；不更改原固定 ID 或其他成员的源码。

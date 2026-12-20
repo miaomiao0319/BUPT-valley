@@ -21,6 +21,11 @@ const envelope = (data: object) => ({
 const snapshot = Type.Object({
   schemaVersion: Type.Integer(),
   contentVersion: Type.String(),
+  appWriteId: Type.Optional(
+    Type.String({
+      pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+    }),
+  ),
   world: Type.Record(Type.String(), Type.Unknown()),
   game: Type.Record(Type.String(), Type.Unknown()),
 });

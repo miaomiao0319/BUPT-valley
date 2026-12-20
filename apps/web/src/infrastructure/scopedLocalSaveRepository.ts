@@ -44,6 +44,28 @@ export function createScopedLocalSaveRepository(
         repository.restoreMigrationBackup(sourceId, revision, targetId, validateSnapshot),
       ),
     // Explicit player choice. Copy guest data to a new account slot, leaving guest data in place.
+    importLegacyPlaytest() {
+      return guard(async () => {
+        if (owner === null) return invalid();
+        const guest = createLocalSaveRepository(databaseName(null, base));
+        try {
+          const existing = await guest.load('integration-playtest');
+          if (!existing.ok) return existing;
+          if (!active()) return denied();
+          try {
+            if (validateSnapshot(structuredClone(existing.data.data)) !== true) return invalid();
+          } catch {
+            return invalid();
+          }
+          return repository.copyLegacyPlaytest({
+            name: existing.data.name,
+            data: existing.data.data,
+          });
+        } finally {
+          guest.close();
+        }
+      });
+    },
     copyGuestSave(sourceId: string, newId: string) {
       return guard(async () => {
         if (owner === null || sourceId === newId || !uuid.test(newId)) return invalid();

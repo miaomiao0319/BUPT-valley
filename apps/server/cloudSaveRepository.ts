@@ -5,6 +5,7 @@ import { gameSaves } from './schema.ts';
 export type CloudSnapshot = {
   schemaVersion: number;
   contentVersion: string;
+  appWriteId?: string;
   world: Record<string, unknown>;
   game: {
     clock: { day: number; minuteOfDay: number };
@@ -82,7 +83,11 @@ export function createCloudSaveRepository(
     return {
       schemaVersion: data.schemaVersion,
       contentVersion: data.contentVersion,
-      stateJson: JSON.stringify({ world: data.world, game: data.game }),
+      stateJson: JSON.stringify({
+        world: data.world,
+        game: data.game,
+        ...(data.appWriteId !== undefined ? { appWriteId: data.appWriteId } : {}),
+      }),
     };
   }
   return {
