@@ -138,3 +138,32 @@ C 的 `infrastructure/localSaveImportExport.ts` 可导出存档名和数据快�
 ## 2026-12-17 C-P0-05/08 迁移备份恢复
 
 仓储内部 listMigrationBackups() 列出未删除来源的存档 ID 和备份版本。restoreMigrationBackup(sourceId, revision, targetId, validateSnapshot) 需要调用方传入新 ID 和同步纯校验函数。事务内重新检查删除标记、迁移与校验后只创建新档。原档损坏仍可恢复，已删除来源不可恢复，保留底层备份。仅有迁移时生成的备份可选，不覆盖每次自动保存。尚未接入 App、UI 和正式业务校验。
+
+## 2026-12-18 C-P0-03/04/08 真实业务存档验证
+
+af88531 独立副本叠加 C 的导入修复。JSON 导入要求同步校验明确返回 true。业务校验适配示例为 (data) => validateSnapshot(data.game).ok，世界合法性仍须单独检查。拒绝直接传入 Result 对象。真实业务快照、检查点重试、奖励持久化、跨学期恢复、关页中断验证通过。正式独占权由 App 确认，本次未接管应用层，未验证完整玩家操作流程。
+
+## 2026-12-18 C-P0-03/06/08 V0 冲突排查
+
+86c61e8 浏览器复现：首次保存、读取正常；刷新后固定 ID 且 expectedRevision=null 导致 SAVE_ID_CONFLICT，读取后正常保存。模拟另页更新后接受挑战触发 SAVE_CONFLICT，重试不改变版本，原档保留。App 需要识别已有档并在冲突弹窗释放锁、提供安全取消/读档路径，不能自动提高 expectedRevision。另发现损坏 revision 可经 load/list 返回，现拒绝非法版本号并保留损坏记录。
+
+### V0 存档冲突恢复调用建议
+
+- 首次进入时先 list/load 判断已有档，明确新建或继续。新档使用新 ID 和 expectedRevision=null。继续时必须恢复读取的世界与业务状态，成功后才能采用该 revision。
+- 自动保存由 App 在业务安全点串行采集并提交。前次成功后更新活动 revision，再为下一次保存采集一致快照。失败保留 dirty 和待保存数据，重试同一快照，不重放业务命令。
+- INTERNAL_ERROR 先核实最近记录和版本，确认原写入未提交后重试。SAVE_CONFLICT/SAVE_ID_CONFLICT 停止自动写，禁止仅刷新 revision 后覆盖旧数据。
+- 课堂启动前明确写入失败可使用原 challengeId 重试。冲突则暂停并提示玩家选择取消或确认重新读取；取得独占权后重新读取、校验、准备并恢复对应快照，丢弃旧会话回调，按 B 规则处理遗留挑战，再提交中断状态。玩家主动放弃与技术故障须区分。
+- App 负责释放或重新取得会话锁及取消异步操作，UI 负责确认和反馈；C 仓储保持 CAS、拒绝损坏记录与事务原子性。未验证正式 UI 冲突恢复路径，不能将本建议视为已完成实现。
+
+## V0 启动、继续与管理接口交付（C）
+
+适用实现：apps/web/src/infrastructure/localSaveRepository.ts、localSaveImportExport.ts；以下为当前内部接口调用约定，公共契约由 A 统一组织。
+- list() -> Result<SaveSummary[]>：查询有效档，摘要含 saveId/name/revision/schemaVersion/contentVersion/updatedAt/summary（学期、天、分钟）。按 updatedAt 排序可推荐最近档；空列表仅表示没有可列出的有效档，损坏档可能仍存在。失败时显示读取失败，不能当作空列表。
+- 新游戏：App 生成唯一 ID，并采集 A 世界与 B 初始化后的完整快照，调用 save({saveId,name,data,expectedRevision:null})。成功才采用返回 revision；失败保留当前会话。重复 ID 返回 SAVE_ID_CONFLICT，不能自动覆盖。
+- 继续游戏：取得该档独占权后 load(saveId)，校验内容版本、B validateSnapshot(data.game).ok 与 A 世界合法性。prepareRecovery 并共同恢复，成功后才采用返回 revision。读失败保留原会话；迁移可能递增 revision，应使用 load 返回的值。
+- 自动/手动保存：同一活动会话单一串行队列，采集一致快照；在首次建档、签到、用餐、休息、挑战前、结算、日终/学期结束调用 save。成功更新 revision，只确认所提交的状态已持久化；期间新变化仍为 dirty。明确失败仅重试持久化；未知结果先查询记录，核实版本和内容，再决定是否重试。
+- 删除：用户确认后 delete(saveId,expectedRevision)，版本变化要求重新确认。已删除 ID 不复用。导入 createLocalSaveImportExport(repo,validate,newId).importSave(json) 另建新档，导出 exportSave(id)，内部迁移备份查询 listMigrationBackups 与 restoreMigrationBackup 另建新档。调用者负责完整业务及世界校验。
+- Result 错误反馈：SAVE_NOT_FOUND=未找到；SAVE_ID_CONFLICT=ID 已使用；SAVE_CONFLICT=已有更新；INVALID_SAVE_DATA=存档异常；UNSUPPORTED_SAVE_VERSION=版本不兼容；VALIDATION_ERROR=参数错误；INTERNAL_ERROR=存储操作失败/需核查。冲突暂停写入，取消保持未保存状态，确认重读则先安全解除旧操作并取得独占权，再恢复最新版本；禁止仅替换版本号重试。
+- UI 展示 saving/saved/loading/failed/conflict/dirty，由 App 根据结果驱动。C 保存成功表示事务提交成功；不意味着所有后续变化已经写入。UI 不直接访问仓储。正式启动、锁与自动保存编排由 A 接入，D 提供界面。
+
+真实 Edge 启动支持验证：以当前 PR #15 仓储建立两个新档，查询列表，真实 B 签到、检查点、奖励结算和睡眠日终逐次保存至 revision 5；关闭页面重新打开，载入完整业务状态后保存至 revision 6；重复建档、旧版本写入及旧版本删除拒绝，按正确版本删除并禁止复用 ID。固定世界快照、构造小游戏结果、显式所有权参数，未执行正式 App 启动或 UI 操作。

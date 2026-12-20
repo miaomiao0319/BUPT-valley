@@ -169,6 +169,7 @@ export function createCampusScene() {
       const z = total.z - 1.3;
       teaching.group.position.set(x, 0, z);
       teaching.group.rotation.y = theta;
+      teaching.group.userData.building = true;
       group.add(teaching.group);
       for (const v of teaching.volumes) {
         solids.push({
@@ -195,6 +196,7 @@ export function createCampusScene() {
         );
         model.group.position.set(p.x, 0, p.z);
         model.group.rotation.y = theta;
+        model.group.userData.building = true;
         group.add(model.group);
         for (const v of model.collision) {
           solids.push({
@@ -209,13 +211,32 @@ export function createCampusScene() {
       }
     } else {
       const height = site.height ?? 7;
+      const placeholderBlocks = createBlockMesh();
       for (const rect of pts) {
         const p = area(rect);
-        box(p.width, height, p.depth, p.x, height / 2, p.z, placeholder);
-        box(p.width + 0.07, 0.29, p.depth + 0.07, p.x, 0.15, p.z, placeholderBase);
-        box(p.width - 0.16, 0.12, p.depth - 0.16, p.x, height + 0.052, p.z, placeholderRoof);
+        placeholderBlocks.box(p.width, height, p.depth, p.x, height / 2, p.z, placeholder);
+        placeholderBlocks.box(
+          p.width + 0.07,
+          0.29,
+          p.depth + 0.07,
+          p.x,
+          0.15,
+          p.z,
+          placeholderBase,
+        );
+        placeholderBlocks.box(
+          p.width - 0.16,
+          0.12,
+          p.depth - 0.16,
+          p.x,
+          height + 0.052,
+          p.z,
+          placeholderRoof,
+        );
         solids.push({ ...p, height });
       }
+      const placeholderGroup = placeholderBlocks.finish();
+      placeholderGroup.userData.building = true;
       const sign = campusSign(
         site.name + ' · 占位',
         Math.max(6, Math.min(total.width * 0.93, 15)),
@@ -225,7 +246,8 @@ export function createCampusScene() {
       const roof = area(pts[0]!);
       sign.position.set(roof.x, height + 0.121, roof.z);
       sign.rotation.x = -Math.PI / 2;
-      group.add(sign);
+      placeholderGroup.add(sign);
+      group.add(placeholderGroup);
     }
   }
 

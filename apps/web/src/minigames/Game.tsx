@@ -85,6 +85,7 @@ export function Game({
   challengeId,
   registerRuntime,
   onActivityChange,
+  focusManagedExternally = false,
 }: {
   kind: '2048' | 'runner';
   options: Options;
@@ -93,6 +94,7 @@ export function Game({
   challengeId?: string;
   registerRuntime?: (challengeId: string, runtime: GameRuntime) => () => void;
   onActivityChange?: (activity: GameActivity) => void;
+  focusManagedExternally?: boolean;
 }) {
   const [fixedOptions] = useState(() => ({ ...options }));
   const optionsSnapshot = fixedOptions;
@@ -204,7 +206,10 @@ export function Game({
     }
     function blur() {
       lostFocus.current = true;
-      pause();
+      if (focusManagedExternally) {
+        last.current = null;
+        runner?.pause();
+      } else pause();
       runner?.keyUp();
     }
     function keydown(e: KeyboardEvent) {
@@ -301,7 +306,7 @@ export function Game({
       document.removeEventListener('visibilitychange', visibility);
       last.current = null;
     };
-  }, [game, runner, blocked, optionsSnapshot, result, session.error, end]);
+  }, [game, runner, blocked, optionsSnapshot, result, session.error, end, focusManagedExternally]);
   function toggle() {
     if (ended.current || externalPaused || confirm) return;
     last.current = null;

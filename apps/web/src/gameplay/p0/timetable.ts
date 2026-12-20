@@ -166,6 +166,10 @@ export function planCourses(table: Timetable, seed: number, semesterNumber: numb
   };
 }
 
+export function checkInStart(session: DeepReadonly<CourseSession>) {
+  return session.startMinute - 10;
+}
+
 export function checkInEnd(session: DeepReadonly<CourseSession>, rules: DeepReadonly<Rules>) {
   return Math.min(session.endMinute, session.startMinute + rules.checkInWindowMinutes);
 }

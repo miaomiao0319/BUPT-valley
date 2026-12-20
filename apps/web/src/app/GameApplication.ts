@@ -3,6 +3,7 @@ import { createWorld } from '../world/WorldRuntime';
 import { EventBus } from './EventBus';
 import { GameModeManager, type GameMode } from './GameModeManager';
 import type { WorldSnapshot } from '../world/WorldSnapshot';
+import { findInteractionLocation, type InteractionLocation } from './InteractionAreas';
 
 export type { GameMode } from './GameModeManager';
 
@@ -18,7 +19,45 @@ export class GameApplication {
   private modes = new GameModeManager('EXPLORING');
   private events = new EventBus<{
     'game.modeChanged': { previousMode: GameMode; mode: GameMode };
+    'interaction.locationChanged': {
+      previous: InteractionLocation | null;
+      current: InteractionLocation | null;
+    };
+    'interaction.requested': InteractionLocation;
   }>();
+  private location: InteractionLocation | null = null;
+  private locationListeners = new Set<() => void>();
+  readonly getInteractionLocation = () => this.location;
+  readonly subscribeInteractionLocation = (listener: () => void) => {
+    this.locationListeners.add(listener);
+    return () => {
+      this.locationListeners.delete(listener);
+    };
+  };
+  readonly onInteractionLocationChanged = (
+    listener: (event: {
+      previous: InteractionLocation | null;
+      current: InteractionLocation | null;
+    }) => void,
+  ) => this.events.on('interaction.locationChanged', listener);
+  readonly onInteractionRequested = (listener: (location: InteractionLocation) => void) =>
+    this.events.on('interaction.requested', listener);
+  private updateLocation() {
+    const snapshot = this.world?.getSnapshot();
+    const next = snapshot ? findInteractionLocation(snapshot.position) : null;
+    if (next?.id === this.location?.id) return;
+    const previous = this.location;
+    this.location = next;
+    this.events.emit('interaction.locationChanged', { previous, current: next });
+    for (const listener of this.locationListeners) listener();
+  }
+  requestInteraction() {
+    if (this.disposed || this.focusPaused || this.getMode() !== 'EXPLORING') return false;
+    this.updateLocation();
+    if (!this.location) return false;
+    this.events.emit('interaction.requested', this.location);
+    return true;
+  }
   readonly getMode = this.modes.getState;
   readonly subscribeMode = this.modes.subscribe;
   readonly onModeChanged = (
@@ -27,23 +66,53 @@ export class GameApplication {
   private frame: number | undefined;
   private previousTime: number | undefined;
   private clock: GameplayClockPort | undefined;
+  private focusPaused = document.visibilityState === 'hidden';
+  private focusPauseListeners = new Set<() => void>();
+  readonly isFocusPaused = () => this.focusPaused;
+  readonly subscribeFocusPause = (listener: () => void) => {
+    this.focusPauseListeners.add(listener);
+    return () => { this.focusPauseListeners.delete(listener); };
+  };
+  private syncWorldEnabled() {
+    const enabled = this.getMode() === 'EXPLORING' && !this.focusPaused;
+    this.input.setEnabled(enabled);
+    this.world?.setEnabled(enabled);
+  }
+  private pauseForFocusLoss = () => {
+    if (this.disposed || this.focusPaused) return;
+    this.focusPaused = true;
+    this.previousTime = undefined;
+    this.syncWorldEnabled();
+    for (const listener of [...this.focusPauseListeners]) listener();
+  };
+  resumeAfterFocusLoss() {
+    if (this.disposed || !this.focusPaused || document.visibilityState !== 'visible' || !document.hasFocus()) return false;
+    this.focusPaused = false;
+    this.previousTime = undefined;
+    this.syncWorldEnabled();
+    for (const listener of [...this.focusPauseListeners]) listener();
+    return true;
+  }
   private visibilityChange = () => {
     this.previousTime = undefined;
+    if (document.visibilityState === 'hidden') this.pauseForFocusLoss();
   };
 
   constructor(clock?: GameplayClockPort) {
     this.clock = clock;
     this.modes.subscribe(() => {
       this.previousTime = undefined;
-      this.input.setEnabled(this.getMode() === 'EXPLORING');
-      this.world?.setEnabled(this.getMode() === 'EXPLORING');
+      this.syncWorldEnabled();
     });
     document.addEventListener('visibilitychange', this.visibilityChange);
+    window.addEventListener('blur', this.pauseForFocusLoss);
+    this.syncWorldEnabled();
   }
 
   private tick = (now: number) => {
     if (this.disposed) return;
-    if (this.getMode() === 'EXPLORING' && document.visibilityState === 'visible') {
+    this.updateLocation();
+    if (this.getMode() === 'EXPLORING' && !this.focusPaused && document.visibilityState === 'visible') {
       if (this.previousTime !== undefined && now >= this.previousTime) {
         this.clock?.advanceTime(now - this.previousTime);
       }
@@ -67,7 +136,8 @@ export class GameApplication {
         return;
       }
       this.world = world;
-      world.setEnabled(this.getMode() === 'EXPLORING');
+      this.updateLocation();
+      this.syncWorldEnabled();
       this.frame = requestAnimationFrame(this.tick);
     } catch (error) {
       this.dispose();
@@ -75,11 +145,14 @@ export class GameApplication {
     }
   }
   visit(id: string) {
-    this.input.setEnabled(this.getMode() === 'EXPLORING');
+    this.syncWorldEnabled();
     this.world?.visit(id);
   }
+  setFirstPerson(value: boolean) {
+    this.world?.setFirstPerson(value);
+  }
   showOverview() {
-    this.input.setEnabled(this.getMode() === 'EXPLORING');
+    this.syncWorldEnabled();
     this.world?.showOverview();
   }
   getWorldSnapshot(): WorldSnapshot | null {
@@ -101,10 +174,13 @@ export class GameApplication {
     if (this.disposed) return;
     this.disposed = true;
     document.removeEventListener('visibilitychange', this.visibilityChange);
+    window.removeEventListener('blur', this.pauseForFocusLoss);
     if (this.frame !== undefined) cancelAnimationFrame(this.frame);
     this.previousTime = undefined;
     this.clock = undefined;
     this.events.dispose();
+    this.locationListeners.clear();
+    this.focusPauseListeners.clear();
     this.modes.dispose();
     this.input.dispose();
     this.world?.dispose();
