@@ -371,7 +371,7 @@ test('corrupt schema, resource, duplicate sessions, challenge reward and bad his
   const g = newGame();
   const c = firstChallenge(g); confirmed(g, c); take(g.commands.settleMiniGame(result(c)));
   for (const corrupt of [
-    (s) => { s.modelVersion = 2; },
+    (s) => { s.modelVersion = 3; },
     (s) => { s.resources.coins = -1; },
     (s) => { s.clock.fractionalMinute = 1; },
     (s) => { s.courses.records[0].sessionId = 'fake'; },

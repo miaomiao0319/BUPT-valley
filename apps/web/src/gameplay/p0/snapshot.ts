@@ -98,7 +98,11 @@ function validSummary(v: unknown): boolean {
  */
 export function validateSnapshot(input: unknown): Result<State> {
   try {
-    if (!jsonData(input) || !isObject(input) || input.modelVersion !== 1)
+    if (
+      !jsonData(input) ||
+      !isObject(input) ||
+      (input.modelVersion !== 1 && input.modelVersion !== 2)
+    )
       return fail('INVALID_SNAPSHOT');
     const {
       profile,
@@ -312,9 +316,10 @@ export function validateSnapshot(input: unknown): Result<State> {
       )
         return fail('INVALID_DAY_RECORD');
     }
-    const petState = readPets(pets, semester.status === 'completed');
+    const petState = readPets(pets, semester.status === 'completed', input.modelVersion === 1);
     if (!petState) return fail('INVALID_PET_STATE');
     const candidate = clone(input) as unknown as State;
+    candidate.modelVersion = 2;
     candidate.pets = petState;
     const history = candidate.semester.history;
     const seen = new Set([candidate.semester.semesterId]);

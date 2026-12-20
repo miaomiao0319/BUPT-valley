@@ -110,7 +110,7 @@ export type SemesterResult = {
   jobs: number;
 };
 export type State = {
-  modelVersion: 1;
+  modelVersion: 2;
   profile: {
     playerId: string;
     nickname: string;

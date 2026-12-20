@@ -53,11 +53,11 @@ export function petInfo(pets: DeepReadonly<PetState>, id: PetId) {
   };
 }
 
-export function readPets(value: unknown, completed: boolean): PetState | null {
+export function readPets(value: unknown, completed: boolean, legacy = false): PetState | null {
   if (!isObject(value) || !isInt(value.catAffinity, 0, 100)) return null;
-  // Only the exact former placeholder is eligible for upgrade.
-  if (Object.keys(value).length === 1) return initialPets(value.catAffinity);
-  if (Object.keys(value).length === 6 && !Object.hasOwn(value, 'stroked')) {
+  // Only v1 may supply historical pet shapes.
+  if (legacy && Object.keys(value).length === 1) return initialPets(value.catAffinity);
+  if (legacy && Object.keys(value).length === 6 && !Object.hasOwn(value, 'stroked')) {
     return readPets({ ...value, stroked: { cat: false, dog: false } }, completed);
   }
   if (

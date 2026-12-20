@@ -117,3 +117,7 @@ B 内部入口 gameplay/p0 的 petInfo 和 commands.petAction。30 好感解锁�
 - Actual base: 95a8cd15ad548e9512b7981dc142b27f84021df9.
 - Executed: B independent tests, npm ci, format:check, lint, typecheck, test, build and shared-docs: all exited 0.
 - No browser acceptance or review/merge is claimed.
+
+## B-P1-06 · PR #20 存档兼容复核
+
+业务快照升级为 v2，兼容读取 v1。请 A/C 验证本地和云端写回 v2、旧端拒读与旧版本并发写入冲突。未改外层存档版本。旧档缺少互动日期，保留完整宠物记录，下一次日终正常清理。

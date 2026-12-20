@@ -106,3 +106,9 @@ Issue/PR：B-P0-03，PR #6（feat/B-P0-03-clock）。
 - Actual base: 95a8cd15ad548e9512b7981dc142b27f84021df9.
 - Executed: B independent tests, npm ci, format:check, lint, typecheck, test, build and shared-docs: all exited 0.
 - No browser acceptance or review/merge is claimed.
+
+## B-P1-06 · PR #20 业务快照迁移
+
+- C 复现旧客户端跨天后宠物日状态残留，B 转交评审意见。ChatGPT 协助实现版本校验、旧档副本迁移和回归测试。
+- 修改 gameplay/p0 下的 model、gameplay、snapshot、pets、相关测试与说明。验证范围为业务层，真实本地和云存档联调待 C 复验。
+- 修复宠物测试中 structuredClone 的 ESLint no-undef，改用 JSON 存档往返复制。提交脚本已执行 node --test（gameplay 独立测试）、npm run format:check、lint、typecheck、test、build 及共享文档检查，均通过。

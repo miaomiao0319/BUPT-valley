@@ -127,7 +127,7 @@ function createState(config: NewGameConfig, id: () => string): Result<State> {
     if (!isText(playerId) || !isText(semesterId) || playerId === semesterId)
       return fail('INVALID_ID');
     return ok({
-      modelVersion: 1,
+      modelVersion: 2,
       profile: {
         playerId,
         nickname: nickname.trim(),

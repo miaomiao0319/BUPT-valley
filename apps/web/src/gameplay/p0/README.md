@@ -53,7 +53,7 @@ const created = createGameplay({}, {
 
 ### 存档恢复
 
-- `getSnapshot` 返回独立纯数据；状态包括 modelVersion 1、实际课表、预选记录、PRNG seed/state、fractionalMinute、奖励记录、档案。
+- `getSnapshot` 返回独立纯数据；状态包括 modelVersion 2（读取 v1 后在副本上升级）、实际课表、预选记录、PRNG seed/state、fractionalMinute、奖励记录、档案。
 - `validateSnapshot(input)` 无副作用；检查数据类型、课表顺序、引用、资源、时间、挑战状态、知识重算、奖励收据、PRNG 轨迹、学期结果及奖章。不是防用户篡改的安全认证。
 - A/C 先读取、校验、准备世界场景和落点、取得独占权，确定没有另一标签页正在挑战，再调用 `restoreSnapshot(snapshot, true)`。其中 true 是 App 已取得权限的声明，不是 B 自己完成了标签锁；中途失败不得替换原会话。
 - `in-progress` -> `interrupted`，已签到知识/资源保留，旧结果拒绝。未启动 offer -> skipped。恢复过程不重放 reward/事件。App 对上述中断转换发起安全自动保存。

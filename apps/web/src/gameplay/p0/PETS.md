@@ -22,7 +22,7 @@ gameplay.commands.petAction('dismiss', id, { locationId }); // 可远程停止
 
 ## C / 存档
 
-保留 modelVersion 1 的 B 内部候选，旧 pets 仅有 catAffinity 时补默认值，上一版六字段宠物快照补双宠 stroked=false，不改原输入。新结构保存 catAffinity、dogAffinity、food、fed、stroked、photoBadge、following，拒绝部分缺失、越界和不合法跟随（INVALID_PET_STATE）。合照徽章与学期奖励分开。成功变更后 A 串行持久化，失败只重试保存。请联合确认外层版本和旧客户端回写策略，尤其不要让旧客户端跨天后写回未清零的投喂计数。未完成真实 IndexedDB/3D 验收。
+新建和恢复后均输出 modelVersion 2。仅 v1 允许将 catAffinity 占位或缺少 stroked 的六字段宠物数据补齐。完整 v1 保留当日状态，旧档没有互动日期，无法追溯旧客户端已写回的跨天残留。v2 要求完整七字段，其他版本拒绝恢复。旧版业务校验拒绝 v2。迁移不修改原档，A 在成功恢复后协调 C 按版本写回。外层版本、冲突控制和云端兼容性由 A/C 联调验证。
 
 ## 满好感奖励
 

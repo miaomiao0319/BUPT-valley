@@ -34,7 +34,7 @@ const reject = (g, operation, code) => {
 };
 test('legacy cat-only save preserves affinity and initializes dog and supplies', () => {
   const g = make();
-  edit(g, (s) => { s.pets = { catAffinity: 44 }; });
+  edit(g, (s) => { s.modelVersion = 1; s.pets = { catAffinity: 44 }; });
   assert.equal(state(g).pets.catAffinity, 44);
   assert.deepEqual(state(g).pets.food, { cat: 0, dog: 0 });
   assert.equal(state(g).pets.dogAffinity, 0);
@@ -191,7 +191,7 @@ test('midnight renews stroke bonus, same-day morning sleep does not reset twice'
 });
 test('legacy six-field pets upgrade and invalid stroke state is rejected', () => {
   const g = make();
-  edit(g, (s) => { delete s.pets.stroked; });
+  edit(g, (s) => { s.modelVersion = 1; delete s.pets.stroked; });
   assert.equal(state(g).pets.stroked.cat, false);
   for (const stroked of [{ cat: true, dog: false }, { cat: 1, dog: false }, {}]) {
     const s = g.getSnapshot();
@@ -238,4 +238,78 @@ test('both pets reach 100 from zero on day five with 48 coins and retain titles 
   take(g.commands.startNextSemester());
   assert.equal(take(act(g, 'special')).title, '猫咪挚友');
   assert.equal(take(act(g, 'special', 'dog')).title, '汪星挚友');
+});
+
+test('v2 writes and v1 cat-only migration are detached and stable', () => {
+  const g = make();
+  assert.equal(g.getSnapshot().modelVersion, 2);
+  const old = g.getSnapshot();
+  old.modelVersion = 1;
+  old.pets = { catAffinity: 44 };
+  const before = JSON.parse(JSON.stringify(old));
+  const upgraded = take(g.validateSnapshot(old));
+  assert.equal(upgraded.modelVersion, 2);
+  assert.equal(upgraded.pets.catAffinity, 44);
+  assert.equal(upgraded.pets.dogAffinity, 0);
+  take(g.restoreSnapshot(old, true));
+  assert.deepEqual(old, before);
+  assert.deepEqual(g.getSnapshot(), upgraded);
+  assert.deepEqual(take(g.validateSnapshot(JSON.parse(JSON.stringify(upgraded)))), upgraded);
+});
+
+test('v1 full and six-field pet records preserve daily limits and reset on the next sleep', () => {
+  const g = make();
+  edit(g, (s) => { s.pets.catAffinity = 65; s.pets.food.cat = 3; });
+  take(act(g, 'feed'));
+  take(act(g, 'feed'));
+  take(act(g, 'stroke'));
+  take(act(g, 'follow'));
+  const v1 = g.getSnapshot();
+  v1.modelVersion = 1;
+  const six = JSON.parse(JSON.stringify(v1));
+  delete six.pets.stroked;
+  const migrated = take(g.validateSnapshot(six));
+  assert.equal(migrated.modelVersion, 2);
+  assert.deepEqual(migrated.pets, { ...six.pets, stroked: { cat: false, dog: false } });
+  assert.equal(Object.hasOwn(six.pets, 'stroked'), false);
+  const restored = make();
+  take(restored.restoreSnapshot(v1, true));
+  const written = restored.getSnapshot();
+  assert.equal(written.modelVersion, 2);
+  assert.equal(v1.modelVersion, 1);
+  assert.deepEqual(written.pets, v1.pets);
+  take(restored.restoreSnapshot(JSON.parse(JSON.stringify(written)), true));
+  reject(restored, () => act(restored, 'feed'), 'DAILY_LIMIT');
+  take(act(restored, 'stroke'));
+  assert.deepEqual(state(restored).pets, written.pets);
+  sleep(restored);
+  const next = restored.getSnapshot();
+  assert.equal(next.clock.day, 2);
+  assert.equal(next.modelVersion, 2);
+  assert.deepEqual(next.pets, { ...written.pets, fed: { cat: 0, dog: 0 },
+    stroked: { cat: false, dog: false }, following: null });
+  take(restored.restoreSnapshot(next, true));
+  assert.deepEqual(state(restored).pets, next.pets);
+});
+
+test('v2 cannot use v1 defaults to hide missing pet fields', () => {
+  const g = make();
+  const s = g.getSnapshot();
+  delete s.pets.stroked;
+  reject(g, () => g.restoreSnapshot(s, true), 'INVALID_PET_STATE');
+  s.pets = { catAffinity: 45 };
+  reject(g, () => g.restoreSnapshot(s, true), 'INVALID_PET_STATE');
+  s.modelVersion = 1;
+  s.pets.extra = true;
+  reject(g, () => g.restoreSnapshot(s, true), 'INVALID_PET_STATE');
+});
+
+test('missing, mistyped and unsupported versions reject atomically', () => {
+  const g = make();
+  for (const version of [undefined, null, true, '1', '2', [1], [2], {}, 0, 1.5, 3]) {
+    const s = g.getSnapshot();
+    if (version === undefined) delete s.modelVersion;
+    else s.modelVersion = version;
+    reject(g, () => g.restoreSnapshot(s, true), 'INVALID_SNAPSHOT');
+  }
 });
