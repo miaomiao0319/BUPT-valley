@@ -93,3 +93,16 @@ Issue/PR：B-P0-03，PR #6（feat/B-P0-03-clock）。
 - Actual base: def496a5b81abcf85f260192a9f9434e6941ff43.
 - Executed: B independent tests, npm ci, format:check, lint, typecheck, test, build and shared-docs: all exited 0.
 - No browser acceptance or review/merge is claimed.
+
+## B-P1-06 / 2026-12-20 · 校园猫狗与最佳伙伴
+
+- 成员 B 要求从零培养猫狗，加入抚摸与满好感奖励。ChatGPT 按 GAME_DESIGN 的阈值生成 TypeScript 业务逻辑、存档兼容、测试、PETS.md 和独立试玩。满好感称号和专属动作名称为 B 侧候选。
+- 涉及 gameplay/p0 的 pets、model、gameplay、index、snapshot、pets.node-test.mjs、PETS.md 及 B 工程记录。未改公共 contracts、App、场景、UI、仓储。
+- main 归档 def496a5 上 Node 24.24.0 执行 node --test apps/web/src/gameplay/{random,clock,resources,p0}/*.node-test.mjs，原78项加宠物19项共97项通过；另加入 V0 的13项共110项通过。二维试玩用模拟 DOM 验证两种宽度双宠五天升级与移动跟随。未运行实际浏览器或正式 3D 联调。
+- 依赖缓存不足，隔离环境未执行全仓 npm 验证。真实远端提交、非作者评审和跨模块字段确认待完成。
+
+### Local submission checks (2026-12-20)
+
+- Actual base: 95a8cd15ad548e9512b7981dc142b27f84021df9.
+- Executed: B independent tests, npm ci, format:check, lint, typecheck, test, build and shared-docs: all exited 0.
+- No browser acceptance or review/merge is claimed.

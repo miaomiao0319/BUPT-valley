@@ -107,3 +107,13 @@
 - Actual base: def496a5b81abcf85f260192a9f9434e6941ff43.
 - Executed: B independent tests, npm ci, format:check, lint, typecheck, test, build and shared-docs: all exited 0.
 - No browser acceptance or review/merge is claimed.
+
+## B-P1-06 · 零好感双宠与最佳伙伴（2026-12-20）
+
+B 内部入口 gameplay/p0 的 petInfo 和 commands.petAction。30 好感解锁抚摸，每只每日首次 +5；60 当日跟随，80 合照徽章，100 自动解锁猫咪挚友/汪星挚友及专属动作。跨日清次数与跟随，好感跨学期保留。PETS.md 详述规则、状态、旧档和错误码。A 负责可信距离及 3D 表现，D 负责操作与称号展示，C 配合旧档联调。内部 petId 与公共 catId、旧客户端回写策略仍待评审。B 独立 97/97，另加 V0 回归 110/110。
+
+### Local submission checks (2026-12-20)
+
+- Actual base: 95a8cd15ad548e9512b7981dc142b27f84021df9.
+- Executed: B independent tests, npm ci, format:check, lint, typecheck, test, build and shared-docs: all exited 0.
+- No browser acceptance or review/merge is claimed.

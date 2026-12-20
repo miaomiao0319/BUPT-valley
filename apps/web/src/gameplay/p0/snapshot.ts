@@ -1,3 +1,4 @@
+import { readPets } from './pets.js';
 import { restoreRandomState, nextUint32 } from '../random/RandomGenerator.js';
 import { validateResourceState } from '../resources/resourceSystem.js';
 import { clone, fail, ok, type State, type Result, type Snapshot } from './model.js';
@@ -311,7 +312,10 @@ export function validateSnapshot(input: unknown): Result<State> {
       )
         return fail('INVALID_DAY_RECORD');
     }
+    const petState = readPets(pets, semester.status === 'completed');
+    if (!petState) return fail('INVALID_PET_STATE');
     const candidate = clone(input) as unknown as State;
+    candidate.pets = petState;
     const history = candidate.semester.history;
     const seen = new Set([candidate.semester.semesterId]);
     for (const [i, entry] of history.entries()) {
