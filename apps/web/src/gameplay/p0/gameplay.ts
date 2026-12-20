@@ -35,6 +35,7 @@ import { makeSemesterResult, rewardFor, sameResult, validMiniGameResult } from '
 import { createMemoryStore, type Listener, type StoreFactory } from './store.js';
 import {
   checkInEnd,
+  checkInStart,
   defaultTimetable,
   isText,
   planCourses,
@@ -279,7 +280,7 @@ export function createGameplay(config: NewGameConfig = {}, options: Options = {}
     if (
       record.attendance !== 'pending' ||
       session.day !== state.clock.day ||
-      state.clock.minuteOfDay < session.startMinute ||
+      state.clock.minuteOfDay < checkInStart(session) ||
       state.clock.minuteOfDay >= checkInEnd(session, state.rules)
     ) {
       return fail('ATTENDANCE_CLOSED');

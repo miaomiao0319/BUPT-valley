@@ -12,5 +12,5 @@ export type {
   RewardResult,
   SemesterResult,
 } from './model.js';
-export { defaultTimetable, validateTimetable } from './timetable.js';
+export { checkInStart, checkInEnd, defaultTimetable, validateTimetable } from './timetable.js';
 export { validateSnapshot, prepareRecovery } from './snapshot.js';

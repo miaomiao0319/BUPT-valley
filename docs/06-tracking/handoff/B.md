@@ -92,3 +92,18 @@
 - Base PR commit: 16eeb7e63f2d56842713a6f7be022e131d58e6e6
 - Actual local checks: 78/78 B independent tests, format:check, lint, web typecheck, npm test, build passed.
 - This does not claim actual App/C/D checkpoint integration or browser acceptance; no shared contracts changed.
+
+## V0 集成试玩反馈复核（2026-12-20 · 当前状态）
+
+- 基准：用户上传 main 归档 def496a5b81abcf85f260192a9f9434e6941ff43；B-P0-03/04/05/06/07/08/09/10/12 回归。正式远端 Issue/PR 编号未核实。
+- 新增 B 模块 [V0 业务复核及 A/C/D 接入说明](../../../apps/web/src/gameplay/p0/V0_FEEDBACK_HANDOFF.md)，含睡觉、日终、错误码、课堂流程、暂停边界及共享文档差异；新增 v0-feedback.node-test.mjs。
+- 已核实休息与睡觉为独立命令，满体力可睡，0体力仅允许回宿舍睡觉；午夜滚日、课程缺勤、日任务重置及七天学期结算符合既有规则，不重复改写业务源代码。
+- A：当前原型尚无 sleep 操作入口；lifeAction 对所有失败附加地点提示（实际满体力是 ALREADY_FULL）。A 接入可信地点、时间确认、日终保存和课程挑战；D 按 action/code 展示原因及独立睡觉入口。C 配合检查点与日终写入。
+- B：普通签到、挑战成功/失败奖励独立，回归验证四项游戏结果、检查点重试、幂等与无额外资源扣除。现有公开候选签名可复用，未改公共 contracts。
+- 实测：Node 24.24.0 独立 B 测试 91/91（原78+新13）；未宣称真实浏览器验收。统一暂停正式接口等待 A，B 不另设暂停状态；旧设计文档差异已整理待共同更新。前三项边界可直接交接。
+
+### Local submission checks (2026-12-20)
+
+- Actual base: def496a5b81abcf85f260192a9f9434e6941ff43.
+- Executed: B independent tests, npm ci, format:check, lint, typecheck, test, build and shared-docs: all exited 0.
+- No browser acceptance or review/merge is claimed.

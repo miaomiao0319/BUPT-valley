@@ -3,16 +3,20 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { createCampusScene, halfDepth, halfWidth } from './CampusScene';
 import { createCampusWalker } from './TeachingLot';
 import { validateCampusSnapshot, type WorldSnapshot } from './WorldSnapshot';
+import { firstPersonMovement, preventSidewaysSlide } from './FirstPersonMovement';
 
 type Direction = { x: number; z: number };
+let rapierReady: Promise<void> | undefined;
 
 export async function createWorld(container: HTMLElement, direction: () => Direction) {
-  await RAPIER.init();
+  rapierReady ??= RAPIER.init();
+  await rapierReady;
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   const canvas = renderer.domElement;
   const scene = new THREE.Scene();
   let physics: RAPIER.World | undefined;
   let frame = 0;
+  const faded = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
   const listeners = new AbortController();
   let sizeObserver: ResizeObserver | undefined;
 
@@ -22,6 +26,12 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
     cancelAnimationFrame(frame);
     physics?.free();
     physics = undefined;
+    for (const [mesh, original] of faded) {
+      const temporary = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      temporary.forEach((material) => material.dispose());
+      mesh.material = original;
+    }
+    faded.clear();
     const materials = new Set<THREE.Material>();
     scene.traverse((object) => {
       if (object instanceof THREE.Mesh) {
@@ -78,6 +88,10 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
     const campus = createCampusScene();
     const walker = createCampusWalker();
     scene.add(campus.group, walker.group);
+    walker.group.traverse((object) => object.layers.enable(1));
+    scene.traverse((object) => {
+      if (object instanceof THREE.Light) object.layers.enable(1);
+    });
     let location = campus.location.get('teaching')!;
     const spawn = { x: location.walk[0], y: 0.73, z: location.walk[1] };
     walker.group.position.set(spawn.x, 0.016, spawn.z);
@@ -126,12 +140,20 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
     const target = new THREE.Vector3();
     const offset = new THREE.Vector3();
     const spherical = new THREE.Spherical();
-    const cameraRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
-    const cameraDirection = new THREE.Vector3();
-    let angle = 0.045;
-    let pitch = 0.49;
-    let distance = 352;
-    let overview = true;
+    const raycaster = new THREE.Raycaster();
+    let firstPerson = false;
+    // Align the initial view to the campus street grid so a single movement key
+    // follows a straight road rather than inheriting the offset of the entrance.
+    let angle =
+      Math.round(
+        Math.atan2(location.walk[0] - location.eye[0], location.walk[1] - location.eye[1]) /
+          (Math.PI / 2),
+      ) *
+      (Math.PI / 2);
+    let pitch = 1.05;
+    let distance = 12;
+    let overview = false;
+    focus.set(spawn.x, 1.13, spawn.z);
     const lightAnchor = new THREE.Vector3(Number.POSITIVE_INFINITY, 0, 0);
     function adjustLight() {
       const radius = overview ? 219 : 43;
@@ -181,8 +203,8 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
         angle -= event.movementX * 0.007;
         pitch = THREE.MathUtils.clamp(
           pitch - event.movementY * 0.006,
-          overview ? 0.16 : 0.56,
-          overview ? 1.03 : 1.47,
+          firstPerson ? 0.35 : 0.3,
+          firstPerson ? 2.75 : 1.48,
         );
       },
       options,
@@ -234,15 +256,29 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
       while (enabled && !overview && accumulator >= step) {
         const move = direction();
         const length = Math.hypot(move.x, move.z) || 1;
-        const dx = (move.x * Math.cos(angle) + move.z * Math.sin(angle)) / length;
-        const dz = (move.z * Math.cos(angle) - move.x * Math.sin(angle)) / length;
+        const movement = firstPerson
+          ? firstPersonMovement(move.x, move.z, angle, step)
+          : {
+              x: (move.x * Math.cos(angle) + move.z * Math.sin(angle)) / length,
+              z: (move.z * Math.cos(angle) - move.x * Math.sin(angle)) / length,
+            };
+        const { x: dx, z: dz } = movement;
+        if (firstPerson && 'angle' in movement) {
+          angle = movement.angle;
+          if (move.x !== 0) {
+            walker.group.rotation.y = angle + Math.PI;
+            renderRequested = true;
+          }
+        }
         controller.computeColliderMovement(collider, {
           x: dx * 6.3 * step,
           y: -0.024,
           z: dz * 6.3 * step,
         });
         const p = body.translation();
-        const corrected = controller.computedMovement();
+        const computed = controller.computedMovement();
+        const corrected =
+          firstPerson && move.z !== 0 ? preventSidewaysSlide(movement, computed) : computed;
         body.setNextKinematicTranslation({
           x: p.x + corrected.x,
           y: p.y + corrected.y,
@@ -254,7 +290,7 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
         const isMoving = Math.hypot(corrected.x, corrected.z) > 0.002;
         if (isMoving) {
           walkingPhase += 0.31;
-          walker.group.rotation.y = Math.atan2(dx, dz);
+          if (!firstPerson) walker.group.rotation.y = Math.atan2(dx, dz);
         }
         walker.stride(walkingPhase, isMoving);
         if (isMoving || wasMoving || Math.abs(corrected.y) > 0.001)
@@ -263,7 +299,7 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
         wasMoving = isMoving;
         accumulator -= step;
       }
-      const wide = THREE.MathUtils.smoothstep(distance, 18, Math.max(29, location.distance - 2));
+      const wide = overview ? 1 : 0;
       if (overview) target.set(0, 2.6, 0);
       else
         target.set(
@@ -286,32 +322,74 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
           angle,
         ),
       );
-      // A close view looks from the player's side of solid walls.
-      if (!overview && wide === 0) {
-        cameraDirection.copy(offset).normalize();
-        cameraRay.origin = focus;
-        cameraRay.dir = cameraDirection;
-        const hit = world.castRay(
-          cameraRay,
-          offset.length(),
-          true,
-          RAPIER.QueryFilterFlags.ONLY_FIXED,
-        );
-        if (hit) offset.setLength(Math.max(0.26, hit.timeOfImpact - 0.21));
+      for (const [mesh, original] of faded) {
+        const current = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        current.forEach((material) => material.dispose());
+        mesh.material = original;
       }
-      const near = overview ? 90 : 0.23;
+      faded.clear();
+      walker.group.visible = !firstPerson;
+      if (firstPerson) {
+        camera.position.set(
+          walker.group.position.x,
+          walker.group.position.y + 1.5,
+          walker.group.position.z,
+        );
+        camera.lookAt(camera.position.clone().sub(offset));
+      } else {
+        camera.position.copy(focus).add(offset);
+        camera.lookAt(focus);
+        raycaster.set(focus, camera.position.clone().sub(focus).normalize());
+        raycaster.far = camera.position.distanceTo(focus);
+        for (const hit of raycaster.intersectObject(campus.group, true)) {
+          if (!(hit.object instanceof THREE.Mesh)) continue;
+          let parent: THREE.Object3D | null = hit.object;
+          while (parent && !parent.userData.building) parent = parent.parent;
+          if (!parent) continue;
+          parent.traverse((object) => {
+            if (!(object instanceof THREE.Mesh) || faded.has(object)) return;
+            faded.set(object, object.material);
+            const fade = (material: THREE.Material) => {
+              const clone = material.clone();
+              clone.transparent = true;
+              clone.opacity = 0.18;
+              clone.depthWrite = false;
+              clone.side = THREE.DoubleSide;
+              return clone;
+            };
+            object.material = Array.isArray(object.material)
+              ? object.material.map(fade)
+              : fade(object.material);
+          });
+        }
+      }
+      const near = 0.05;
       if (camera.near !== near) {
         camera.near = near;
         camera.updateProjectionMatrix();
       }
       adjustLight();
-      camera.position.copy(focus).add(offset);
-      camera.lookAt(focus);
       renderer.render(scene, camera);
+      if (!firstPerson && faded.size > 0) {
+        renderer.autoClear = false;
+        renderer.clearDepth();
+        camera.layers.set(1);
+        const background = scene.background;
+        scene.background = null;
+        renderer.render(scene, camera);
+        scene.background = background;
+        camera.layers.set(0);
+        renderer.autoClear = true;
+      }
       frame = requestAnimationFrame(loop);
     };
     frame = requestAnimationFrame(loop);
     return {
+      setFirstPerson(value: boolean) {
+        firstPerson = value;
+        pitch = value ? Math.PI / 2 : 1.05;
+        renderRequested = true;
+      },
       getSnapshot(): WorldSnapshot {
         const position = body.translation();
         return {
@@ -344,9 +422,9 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
         if (!next) return;
         location = next;
         overview = false;
-        angle = location.angle;
+        angle = Math.atan2(location.walk[0] - location.eye[0], location.walk[1] - location.eye[1]);
         pitch = 1.12;
-        distance = location.distance;
+        distance = 16;
         const position = { x: location.walk[0], y: 0.73, z: location.walk[1] };
         body.setTranslation(position, true);
         body.setNextKinematicTranslation(position);
@@ -357,7 +435,7 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
           location.eye[1] - position.z,
         );
         walker.stride(0, false);
-        focus.set(location.eye[0], 4.31, location.eye[1]);
+        focus.set(position.x, 1.13, position.z);
         renderer.shadowMap.needsUpdate = true;
         accumulator = 0;
       },
