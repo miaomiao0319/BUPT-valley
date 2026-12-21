@@ -4,19 +4,25 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/web/package.json apps/web/package.json
 COPY apps/server/package.json apps/server/package.json
-RUN npm ci
+RUN SCARF_ANALYTICS=false npm ci
 COPY tsconfig.base.json ./
 COPY apps/server/ apps/server/
 COPY apps/web/ apps/web/
 RUN npm run db:generate --workspace @campus-tales/server && npm run typecheck:server && npm run typecheck && npm test && npm run build
+
+FROM public.ecr.aws/docker/library/nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236 AS web
+COPY --from=checks /app/apps/web/dist/ /usr/share/nginx/html/
+COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 
 FROM ${NODE_IMAGE} AS runtime
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/web/package.json apps/web/package.json
 COPY apps/server/package.json apps/server/package.json
-RUN npm ci --omit=dev --workspace @campus-tales/server
-COPY --from=checks /app/apps/server/app.ts /app/apps/server/server.ts ./apps/server/
+RUN SCARF_ANALYTICS=false npm ci --omit=dev --workspace @campus-tales/server
+COPY --from=checks --chown=node:node /app/apps/server/ ./apps/server/
+COPY --from=checks --chown=node:node /app/apps/web/src/gameplay/ ./apps/web/src/gameplay/
+RUN mkdir -p /app/apps/server/data && chown node:node /app/apps/server/data
 ENV HOST=0.0.0.0
 USER node
 EXPOSE 3000

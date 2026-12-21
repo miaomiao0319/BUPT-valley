@@ -184,3 +184,32 @@
 - 在原项目 D-llf 实现冲突重新读取前的未保存进度确认，并覆盖取消、重复确认、状态变化及无未保存进度直接读取。
 - 挑战邀请等待 App 返回 started 或 checkpoint-failed；后者在不重新挂载的情况下解锁重试和关闭。异常或结果不明保持锁定，正式 App 负责检查点结果确认。预览增加一次失败后重试的 Mock。
 - 本机 npm test 前端 101 项、服务端 4 项通过；typecheck、lint、format:check、build、shared-docs、PR Docs、Contract Changes 和 git diff --check 通过。构建保留已有大分块警告；PR Docs 和 Contract Changes 比较已提交 HEAD。浏览器人工验收待成员 D。
+
+### 2026-12-19 · V0 集成修复阶段一（D-FIX-01 至 D-FIX-04）
+
+- 原项目 `BUPT-valley-clone`、`D-llf`。同步前 `373a691`，普通合并同步后 `3585433`；`origin/main` 为 `86c61e8`，是当前 HEAD 的祖先，提交树与同步后的 HEAD 一致。保留管理器备份和校园 UI 草稿两份 stash。
+- 复查实际 App 原型接入与 C 存档实现；通过 `origin/C-wyf` 的 `206740e` 读取 PR #15 Handoff。以当前 main 实现为基线，只改 D 的组件、测试、Mock 预览和工程记录。
+- 复用校园菜单、课程面板、存档和挑战组件。加入启动查询、新建和继续入口，按 App 提供的状态显示存档失败、冲突、损坏、不兼容以及核实中。脏进度重读需确认；未确定结果保持操作锁，明确失败后才开放对应重试。
+- 课堂邀请增加检查点冲突安全出口和结果待核实状态；结果组件保留外部奖励，保存失败重试只请求持久化。预览模拟查询、新建、读取、检查点、结算保存和冲突。App 接入、C 真实恢复及浏览器人工交互尚待验收。
+- Windows、Node v24.24.0、npm 11.21.3。本机执行 `npm test`，Web 119 项及 Server 4 项通过，退出码 0。新增测试覆盖启动查询和请求锁、普通读档的脏进度确认、写入核实、检查点冲突和 HUD 状态。初次类型检查发现新测试使用了不受支持的查询选项，修正后重新验证。
+- `npm run typecheck`、`npm run typecheck:server`、`npm run lint`、`npm run format:check`、`npm run build` 均退出 0。构建仅提示已有的大体积主包。`check-shared-docs.mjs`、`check-pr-docs.mjs --base origin/main`、`check-contract-changes.mjs --base origin/main` 均 PASS。后两项检查提交基线，另以工作区 Git 差异核对阶段一范围与空白。
+- 现有 Vite 独立预览路径 `/src/ui/preview.html`。使用实际开发服务器验证预览 HTML、入口模块、CampusOverlays 和 CampusUI 返回 HTTP 200。生产构建是主入口检查，预览为 Mock 验证。
+
+### 2026-12-19 · D 模块阶段一复审修复
+
+- 启动与挑战请求各附实例内唯一 requestId。App 核实后以同一 ID 回传明确失败或完成，旧请求结果无效。明确未提交才开放重试，已完成保持锁定并由 App 驱动进入。挑战实例按 challengeId 挂载，App 同时校验会话和请求身份后才执行后续操作。
+- 挑战冲突恢复期间保持锁定。恢复回调结束不会自动授权重试，App 根据真实存档及业务状态回传核实结论。Mock 预览增加启动和挑战核实成功、失败路径。
+- 明确奖励结果弹窗关闭后 App 继续持有结果与保存任务，并向 HUD、存档面板传递状态；重新打开沿用已结算结果。GameMenu 支持外部保存状态，危险状态禁用直接保存。
+- 本机 `npm test` Web 126 项、Server 4 项全部通过。`npm run typecheck`、`npm run typecheck:server`、`npm run lint`、`npm run format:check`、`npm run build` 通过。构建保留大分块警告。首次 Lint 发现渲染时访问 ref，经调整后重跑通过。
+- Shared Docs、基于 origin/main 的 PR Docs 和 Contract Changes 检查通过，工作区差异通过 Git 空白检查。Vite 的预览 HTML、入口和 CampusOverlays 模块返回 HTTP 200。
+- 新增回归覆盖核实失败后恢复、核实成功锁定、旧请求结果、冲突恢复成功与失败、菜单状态以及结果弹窗重开。正式 App 还需遵循上述接口接入，浏览器人工验收待完成。
+
+### 2026-12-21 · PR #18 审核修复
+
+- 根据 A 的审核反馈，完善 SavePanel 和 ChallengeResultView 的保存异常核实机制。
+- 通过 requestId 匹配明确的核实结果，不再依赖 verifying 中间状态，并防止旧请求错误解锁及重复提交。
+- 修复 Mock 课堂挑战冲突恢复成功后未激活挑战、未关闭邀请弹窗的问题。
+- 新增 3 项回归测试。本机 Web 129 项、Server 4 项，共 133 项测试全部通过。
+- typecheck、lint、format:check、build、shared-docs 及工作区 Git 空白检查通过。
+- Codex 实现修改，GPT 完成代码和测试复核。
+- 未修改业务结算、存档仓储或其他成员负责的模块。正式 App 联调及本轮浏览器回归验收待完成。

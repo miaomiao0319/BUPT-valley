@@ -167,3 +167,49 @@ af88531 独立副本叠加 C 的导入修复。JSON 导入要求同步校验明�
 - UI 展示 saving/saved/loading/failed/conflict/dirty，由 App 根据结果驱动。C 保存成功表示事务提交成功；不意味着所有后续变化已经写入。UI 不直接访问仓储。正式启动、锁与自动保存编排由 A 接入，D 提供界面。
 
 真实 Edge 启动支持验证：以当前 PR #15 仓储建立两个新档，查询列表，真实 B 签到、检查点、奖励结算和睡眠日终逐次保存至 revision 5；关闭页面重新打开，载入完整业务状态后保存至 revision 6；重复建档、旧版本写入及旧版本删除拒绝，按正确版本删除并禁止复用 ID。固定世界快照、构造小游戏结果、显式所有权参数，未执行正式 App 启动或 UI 操作。
+
+## M3 提前准备：SQLite 与账号认证（C-P1-01～05）
+
+在 C-wyf 完成后端基础候选实现。保留 0000 原型迁移，新增 0001 的 users/sessions/game_saves 表、索引、外键及 JSON/正版本约束。openDatabase 启用 foreign_keys、WAL、FULL、busy_timeout 并应用迁移。
+账号服务大小写不敏感、参数校验、Argon2id 使用 Node 24 内置异步 crypto，19 MiB/2/1，随机盐与恒时校验。SQLite Session 保存 ID 哈希，匿名 CSRF、登录轮换、撤销、24 小时空闲/7 天绝对期限。接口 GET /api/v1/auth/csrf、POST register/login/logout、GET me；Origin、CSRF、HttpOnly/SameSite/Secure、no-store、单进程固定窗口限流初步实现。登录限流当前计所有尝试，待确认失败专用策略；普通 IP 限流尚未扩展至云存档的 user 级限制。
+本机启动：在仓库根目录设 AUTH_ORIGIN=http://127.0.0.1:5173、AUTH_DATABASE 指向已存在目录下测试 SQLite 路径，然后 node apps/server/server.ts。未设置 AUTH_ORIGIN 时仍运行原健康/原型接口。正式 HTTPS 需配置外部同源地址。Docker 登录部署、定期过期清理、备份恢复、Swagger/响应 Schema、综合安全压测、云存档及前端接入尚待完成。迁移前生产备份由后续部署流程落实。当前 M2 联调仍优先。
+
+## M3 后端第二批（C-P1-05/06/07/10/11/13）
+
+- authRoutes 增加到期 Session 定时清理、云保存用户级限流和 413/415 错误映射。固定窗口限流目前仍统计所有登录尝试。
+- cloudSaveRepository：按 Session.userId 查询，UUID、名称/容量限制、注入快照语义校验、版本条件更新及删除，读取非归属记录返回 SAVE_NOT_FOUND。冲突返回 expectedRevision/currentRevision。只有显式传入 validateCloudSnapshot 才注册 /saves CRUD；正常 server.ts 未注入正式校验器前保持关闭，测试用自定义 fixture 校验。待共享契约冻结及真实服务端业务/世界验证接入。
+- databaseBackup：SQLite Online Backup API，目标文件必须不存在，执行完整性与外键校验，恢复到新副本并撤销历史 Session；正式部署下文件权限、备份周期及恢复切换待验收。
+- apiDocumentation：实际注册路由生成 /api/v1/openapi.json，响应 Schema 同步使用于 Fastify，未引入 Swagger UI 插件。需团队确认依赖锁文件变更后接入交互式 UI。
+- Web apiClient/authClient：同源请求、超时、JSON/204、结构化错误、CSRF 轮换与退出清理，认证变更串行，不自动重放写入。未接 UI；API 路径与字段沿现有文档。
+
+## M3 第三批：云存档客户端、同步与本机部署（C-P1-08/09/10/12/13）
+
+- cloudSaveRepository.ts：云列表/读取/创建/更新/删除，HTTP 版本参数与响应结构校验。authClient.refreshCsrf() 支持重新打开页面时获取当前 Session 的 Token。
+- saveSyncService.ts：独立 campus-tales-sync Dexie 库，按 [ownerId+saveId] 存 baseRevision、syncedLocalRevision、pending 快照与 conflict；App 必须显式选定已归属当前账户的本地快照，游客档上传需同意。同步服务不改写本地存档，不直接访问用户界面。每个账号/存档使用 Web Locks；上传前持久化 pending，丢失响应时先查云端并比较版本与快照；仅确认对应 localRevision。新变化仍 pending。退出后旧账号状态不对当前账号返回。
+- resolveConflict 需要玩家明确选择与观察到的云 revision。use-cloud 由 App 先备份并安全恢复本地后调用，校验本地内容等于云端；overwrite-cloud 仅更新确认的基准，再走 CAS 写入；若云版本再次变化拒绝。取消保持冲突/未保存状态；另存由 App 创建新本地 ID 后明确上传。云端已删除时不能自动重新创建同 ID。正式账号隔离本地存档库、启动和同步触发仍待 App 接入；可按已确认 ownerId 选择独立数据库名，不自动迁移游客数据。
+- Swagger UI：后端 workspace 新增精确 swagger-ui-dist 5.32.6，依赖锁仅新增该包与传递依赖。提供 /api/v1/docs 本地资源页面，AUTH_DOCS=1 时启用；禁用远端 validator 和持久化认证配置。OpenAPI 从已注册接口生成。
+- deploy/compose.local.yaml：本机默认 127.0.0.1:18080（LOCAL_PORT 可配置），Nginx 代理 /api/v1，后端仅容器网络访问，健康检查、命名 SQLite 数据卷、非 root 后端。镜像固定 ECR 摘要，Dockerfile 复制后端模块与迁移，免部署凭据。仅用于本地 HTTP 测试；生产 HTTPS、可信代理、备份策略及云端正式校验器仍待部署决策。云存档 REST 在测试校验器显式注入时可用，默认 server.ts 不启用。
+- 本机启动命令（仓库根目录）docker compose -p campus-m3-local -f deploy/compose.local.yaml up -d --build。浏览器打开 http://127.0.0.1:18080/ 与 /api/v1/docs。没有正式注册登录 UI、没有启用正式云存档，使用测试账号与数据。停止测试环境可用相同项目参数执行 stop；保留数据卷。
+
+## M3 第四批：账号缓存隔离、真实 V0 校验与 HTTPS（C-P1-05/06/08/11/12/13）
+
+- scopedLocalSaveRepository.ts：当前游客仍使用 campus-tales-local；已登录账号按 UUID 使用独立 campus-tales-local:account:<uuid>，所有查询/写入/删除/导入导出/备份恢复检查调用时及返回时的作用域。账号切换时 App 应关闭旧句柄并重新创建。copyGuestSave(sourceId,newId) 仅供玩家明确选择后复制到新账号存档，验证数据并保留游客档。真实 Edge + 登录/退出验证两账号同 ID 数据不串档，旧句柄拒绝，游客档仍在。设备浏览器开发工具仍可查看本机 IndexedDB；正式 UI 必须接入作用域服务。
+- cloudValidation.ts：受限 Node TS 解析钩子加载 B 真实 validateSnapshot，无需改 B 源代码；支持当前 integration-playtest-1、schemaVersion 1、shahe-campus 平地快照、有限坐标/范围/朝向，严格根与世界字段。B 验证真实课程、奖励、时间、随机数等业务语义。A 的精确建筑碰撞合法性仍由 App 恢复前验证。正式共享 Schema 或内容版本变化后需适配。CLOUD_SAVES=1 显式启用，当前本机 Compose 已启用候选 V0 校验器。
+- 登录限流改为预占失败预算，验证成功释放 IP/账号计数，失败保留；云存档非法 revision 拒绝且列表跳过，原记录保留。Nginx 仅向内网后端转发真实源地址，TRUST_PROXY=1 信任单跳代理（后端不发布宿主端口），请求超限统一 413 JSON。
+- HTTPS 本机覆盖层 deploy/compose.https.yaml + nginx.https.conf：TLS 1.2/1.3、Secure Cookie、同源、只绑定 127.0.0.1:18443。TLS_DIR 指向私有证书目录，TLS_PORT 可配置；部署前由运维提供域名正式证书与配置。测试证书自签名、两天有效，未安装全局信任。AUTH_DOCS=0，Swagger UI 在 HTTP 本地调试环境仍可用。实际 TLS 校验使用 NODE_EXTRA_CA_CERTS 指定测试证书，没有关闭证书验证。
+- Compose 项目 campus-m3-https 与 campus-m3-local 数据卷独立；HTTPS 真注册、登录、Secure Cookie、错误 Origin 拒绝、真实 B 快照云写入、坏档拒绝、413、在线备份到新文件、另存恢复、恢复副本旧 Session 清空及容器重启后账号和云存档持久化均验证通过。备份和测试数据留于各自测试卷，不纳入 Git。
+- npm 官方 audit：全部依赖 4 moderate，生产依赖（--omit=dev）0 项；均由 drizzle-kit 的开发工具传递依赖 esbuild <=0.24.2（GHSA-67mh-4wv8-2f99）引起，涉及 esbuild 自带开发服务的 CORS，建议不启用该服务。npm 提议的强制修复为降级 drizzle-kit 到 0.18.1，未自动执行。后续有兼容版本时再验证升级并复审；不等于生产系统已无安全风险。
+
+## M3 收尾验收与运维交付
+
+- CLI apps/server/db-maintenance.ts 提供 backup、restore-copy，源库只读打开，不运行迁移；目标必须不存在，SQLite 完整性/外键校验，恢复有 sessions 表的数据库时清空会话、旧版无 Session 表则保留既有 Schema。拒绝不存在源文件和已有目标。真实 HTTPS Compose 容器中执行 CLI，活动库和恢复副本的 users/game_saves 内容一致，副本 Session 数量为零，重复恢复到相同目标拒绝。
+- saveSyncService 对明确未提交的错误释放 pending 快照，下一次可以上传修正后的最新 localRevision；超时等结果不明确保留原 pending，并查询和核对云版本后再试；云端删除进入冲突，不自动复建。账号切换后旧请求的结果不会交给新会话，已提交的原账号版本确认仍记录在原账号作用域。使用云端时必须先完成 App 的本地备份/恢复，校验精确内容；确认版本变更后再次提示。
+- apps/server/load-check.ts 为可重复的本机受控并发脚本，使用临时 SQLite 文件与真实 HTTP/真实 B 快照，随机端口，不访问任何正式用户或服务器。执行 node apps/server/load-check.ts。32 并发同 revision 更新 1 成功/31 冲突，20 并发读取全部成功，8 并发创建4成功/4容量拒绝，20 并发错误登录5返回401/15限流429。一次实际运行的 p95 分别为51/27/14/27ms，仅为该机器该批次测量，不能推断生产吞吐能力。
+- deploy/README.md 提供本地 HTTP/HTTPS 启动、账号及云存档接口、备份/恢复命令及切换边界。AUTH_DATABASE_PATH 可在人工批准恢复后指向独立副本；本轮没有修改活动数据文件。依赖审计依然是开发依赖4项中等、生产依赖0项（依赖锁无本轮新增变更）。
+- P0 PR #15 仍 open（206740e），最新 main 为 86c61e8。M3 工作区尚未提交；应在 P0 审查合并后以独立 PR 交付，避免扩大已有 PR 的评审范围。
+
+## PR #16 评审修复：V0 存档兼容（95a8cd1）
+
+- appWriteId 为当前 App 生成的可选 UUID 写入标识。云请求/响应 Schema、OpenAPI、V0 校验器、LocalSaveData 校验均接受并校验该字段；SQLite state_json 保留原值，读取重组完整数据。无字段的历史存档仍兼容；未知根字段仍拒绝。不使用 appWriteId 作为认证、版本替换或跳过 CAS 的条件。同步未知响应仍校验整个快照与预期云 revision；App 重试沿用其原标识。
+- 客户端云 ID 保持 UUID。A 在玩家登录且明确同意导入旧试玩档时调用 createScopedLocalSaveRepository(owner,currentOwner,validate).importLegacyPlaytest()。从游客库固定 integration-playtest 读取，业务/世界校验后在账号独立数据库内原子创建新 UUID 档及映射，返回 {saveId,created}；多页/重试返回同一 UUID，不重复创建或覆盖。Dexie v3 添加 legacyMappings 表，原 saves/deletedIds/backups 保留。created=false 表示已有导入，请提示继续此档或通过已有显式另存入口创建新档；旧游客进度更新不自动覆盖账号档。映射目标已删除则拒绝自动复建。跨设备的独立游客档需分别显式导入。
+- 下载时保留 appWriteId 原值，A 按已有读档规则共同恢复 B 与 A，后续真实写入生成新标识。正式共享字段及 App 启动调用仍由 A 确认；不更改原固定 ID 或其他成员的源码。

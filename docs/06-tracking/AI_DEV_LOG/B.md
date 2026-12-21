@@ -77,3 +77,38 @@ Issue/PR：B-P0-03，PR #6（feat/B-P0-03-clock）。
 - Base PR commit: 16eeb7e63f2d56842713a6f7be022e131d58e6e6
 - Actual local checks: 78/78 B independent tests, format:check, lint, web typecheck, npm test, build passed.
 - This does not claim actual App/C/D checkpoint integration or browser acceptance; no shared contracts changed.
+
+## V0 / 2026-12-20 · 试玩业务规则复核
+
+- 目标：睡觉/日终、业务错误、课堂挑战及奖励、暂停边界、设计文档差异；关联 B-P0-03/04/05/06/07/08/09/10/12。
+- AI 使用：ChatGPT 读取实际 main ZIP、B 源码/测试、A 原型调用和共享文档，定位休息失败误导、确认现有 sleep 和课堂命令，生成新增 Node 回归与接入说明。Prompt 摘要：复用已有规则，验证满体力可睡、准确失败原因、签到与挑战奖励独立，暂停接口等 A 明确，不改其他模块。
+- 人工参与：成员 B 提供团队 V0 反馈与当前 main ZIP，待人工复验和提交；未假称真实远程审核、合并或下游实现。
+- 变更：apps/web/src/gameplay/p0/v0-feedback.node-test.mjs、V0_FEEDBACK_HANDOFF.md、本日志及 Handoff。已有业务实现满足本轮可复验的范围，因此不重复改写生产代码。
+- 实际执行：Node 24.24.0，在上传归档解压隔离目录运行随机数/时钟/资源/P0原测试及 V0 新增测试，共91/91通过（78+13）。A 原型只做静态调用核对；未做浏览器联调、尝试 npm ci --offline --ignore-scripts，缓存缺少 zod-validation-error（ENOTCACHED），未能安装依赖；全仓 lint、typecheck、Vitest、build 尚未运行，实际提交前按仓库命令复验。
+- 发现：A lifeAction 无条件附加地点提示；B 已区分 ALREADY_FULL 与 WRONG_LOCATION。A 操作区无睡觉入口；接口、错误映射、课堂流程及文档差异已交接说明。正式暂停接口和共享契约待 A/受影响成员确认。
+- PR：建议 feat/B-V0-gameplay-review，由成员 B 提交，C 或其他非作者评审；真实 PR 号待创建。
+
+### Local submission checks (2026-12-20)
+
+- Actual base: def496a5b81abcf85f260192a9f9434e6941ff43.
+- Executed: B independent tests, npm ci, format:check, lint, typecheck, test, build and shared-docs: all exited 0.
+- No browser acceptance or review/merge is claimed.
+
+## B-P1-06 / 2026-12-20 · 校园猫狗与最佳伙伴
+
+- 成员 B 要求从零培养猫狗，加入抚摸与满好感奖励。ChatGPT 按 GAME_DESIGN 的阈值生成 TypeScript 业务逻辑、存档兼容、测试、PETS.md 和独立试玩。满好感称号和专属动作名称为 B 侧候选。
+- 涉及 gameplay/p0 的 pets、model、gameplay、index、snapshot、pets.node-test.mjs、PETS.md 及 B 工程记录。未改公共 contracts、App、场景、UI、仓储。
+- main 归档 def496a5 上 Node 24.24.0 执行 node --test apps/web/src/gameplay/{random,clock,resources,p0}/*.node-test.mjs，原78项加宠物19项共97项通过；另加入 V0 的13项共110项通过。二维试玩用模拟 DOM 验证两种宽度双宠五天升级与移动跟随。未运行实际浏览器或正式 3D 联调。
+- 依赖缓存不足，隔离环境未执行全仓 npm 验证。真实远端提交、非作者评审和跨模块字段确认待完成。
+
+### Local submission checks (2026-12-20)
+
+- Actual base: 95a8cd15ad548e9512b7981dc142b27f84021df9.
+- Executed: B independent tests, npm ci, format:check, lint, typecheck, test, build and shared-docs: all exited 0.
+- No browser acceptance or review/merge is claimed.
+
+## B-P1-06 · PR #20 业务快照迁移
+
+- C 复现旧客户端跨天后宠物日状态残留，B 转交评审意见。ChatGPT 协助实现版本校验、旧档副本迁移和回归测试。
+- 修改 gameplay/p0 下的 model、gameplay、snapshot、pets、相关测试与说明。验证范围为业务层，真实本地和云存档联调待 C 复验。
+- 修复宠物测试中 structuredClone 的 ESLint no-undef，改用 JSON 存档往返复制。提交脚本已执行 node --test（gameplay 独立测试）、npm run format:check、lint、typecheck、test、build 及共享文档检查，均通过。

@@ -125,3 +125,33 @@ AI 在现有 Dexie 事务和创建路径上实现只恢复到新档，避免回�
 ## V0 启动与恢复支持收尾
 
 在 86c61e8 独立副本叠加 PR #15 的仓储修改，用 Edge + IndexedDB 执行 startup-check.mjs；真实 B 业务模块按签到、挑战检查点、结算、日终顺序保存，revision 1→5，关闭页面后继续至 6，列表、重复建档、过期删除和 tombstone 检查通过。固定世界及构造结果，所有权为测试参数。集中记录当前仓储接口、错误码、启动与自动保存调用规则。正式 App 集成仍由 A/D 完成，本次仅工程记录更新。
+
+## M3 C-P1-01～05 第一批开发
+
+新增 0001 migration、database.ts、password.ts、sessionStore.ts、accountService.ts、authRoutes.ts，server.ts 通过显式本地环境参数启用候选认证接口。无新增依赖。Node 24.24.0 原生 better-sqlite3 可直接运行。node --test app.node-test.ts database.node-test.ts 共 7/7；服务端 tsc --noEmit、ESLint、Prettier 变更文件检查通过；Drizzle 再生成无变化。真实本机随机端口 HTTP 注册/登录/me 通过，测试使用临时文件数据库并关闭清理。Docker daemon 当前不可用，未进行容器测试。HTTP 响应 Schema、Swagger、后台清理、失败专用限流及部署安全仍待完善。PR #15 已提交的 P0 内容保持原远程版本，M3 修改暂存于本地工作区，未提交。
+
+## M3 第二批开发验证
+
+真实 SQLite/Fastify inject 云保存两账号隔离、未认证/CSRF 拒绝、同 revision 并发仅一成功、容量5、过期删除、OpenAPI 路径和请求 Schema 通过。真实文件数据库在线备份和另存恢复，拒绝覆盖现有目标，旧 Session 不复活。云快照验证为显式测试 fixture，生产入口尚未接入该 validator。
+server node --test app.node-test.ts database.node-test.ts 9/9；服务端 tsc、ESLint 通过。Web 新增 APIClient/AuthClient 2 项 fetch Mock 测试，86c61e8 独立副本叠加本地仓储及客户端修改，17 文件 120/120、tsc、vite build 通过，原有大包警告。本地仓库 Web 缺 Three/Rapier 依赖，因此使用已安装完整依赖的独立副本验证。Docker、Swagger UI、正式共享校验和同步暂未验收。没有提交或推送。
+
+## M3 第三批测试记录
+
+Web 云端仓储、同步与 authClient 测试；独立副本 18 文件 123/123、tsc、vite build 通过。修正同步测试未使用参数后 ESLint 通过并重跑两项。后端 node --test app.node-test.ts database.node-test.ts 10/10、tsc 通过，Swagger 本地静态资源测试通过。
+真实 Edge m3-edge-check.mjs（仓库外）使用实际 Fastify HTTP、SQLite、IndexedDB、Web Locks；测试注入云快照校验器，模拟 POST 已提交但响应丢失，关页重开后确认 revision 1，较新本地版本仍 pending；另一页持锁阻止上传，释放后上传成功；额外云更新引发冲突，确认云 revision 后覆盖成功。Swagger UI 实际渲染。
+Docker Desktop 恢复，首次 Docker Hub 443 超时，ECR Nginx 镜像下载成功，固定摘要。Compose 构建通过，8080 已被其他服务占用，改用默认本机 18080。真实 HTTP 站点、Swagger、注册/登录、重启 backend 后会话持久化及退出均通过，命名卷留存。npm ci 报原有 4 项中等依赖告警，Web 大包警告仍在。尚未启用正式云校验器与 App 账号/同步接入，不视为完整 M3 验收。未提交或推送。
+
+## M3 第四批验收
+
+独立 Web 副本 vitest 124/124、tsc、vite build 通过。后端 node --test app.node-test.ts database.node-test.ts 12/12、tsc、ESLint 通过；追加真实 B 校验的坏档、非法 revision、成功登录不耗失败次数等场景。Edge m3-scope-check.mjs 用真实 HTTP 注册登录和真实 IndexedDB 验证游客/两个账号同 ID 隔离、显式复制和旧句柄拒绝。
+Compose TLS 测试启动独立 campus-m3-https，使用临时自签名证书作为额外 CA，真实 HTTPS 认证、Secure Cookie、跨 Origin 拒绝、真实 B V0 快照创建、语义错误拒绝及 413 通过。运行中 SQLite WAL 在线备份并恢复独立副本，账号和云记录一致、恢复副本无 Session；后端容器重启账号/存档仍可读取。没有部署公网或安装根证书。原 npm 镜像审计端点 404，使用 registry.npmjs.org 复验得到开发依赖4中等、运行依赖0。未修改 Drizzle 版本。仍需 A/D 接入正式登录、作用域仓储、自动同步，A 执行精确碰撞恢复，公共契约最终冻结，公网证书和部署验收。未执行 Commit 或 Push。
+
+## M3 最终独立收尾
+
+修正明确业务拒绝导致旧 pending 无法更新、云端删除后保持冲突以及账号切换后的迟到结果反馈。新增4项同步边界测试，覆盖未提交超时重试、确定失败后更新、迟到成功只记原账号、采用云端后本地内容校验与删除保护。Web 19 文件128/128、B 独立78/78、后端15/15（新增并发失败登录、维护 CLI、旧 Schema 恢复），tsc/ESLint/Prettier、vite build 通过；大包告警仍在。单独的 apps/server/load-check.ts 在真实本地 HTTP/SQLite 上复验32竞争写、20读、8创建和20登录，P95分别51/27/14/27ms，单次小规模测试，无生产容量结论。
+两套本机 Compose 构建与重启成功。HTTPS 容器实际运行 db-maintenance.ts backup/restore-copy，原库 users/game_saves 与恢复副本一致、旧会话清空、重复目标拒绝。补齐 deploy/README.md，使用独立恢复副本，未切换活动库。未进行公网部署。C 当前提交仍为206740e，PR #15 未合并，M3 修改未提交/推送；正式 A/D 接入、共享契约、精确世界恢复与公网安全验收仍待完成。
+
+## PR #16 复验修复
+
+基于最新 main 95a8cd1 合并到 C-wyf。修复 appWriteId 在云请求 Schema、V0 校验、state_json 持久化和响应投影的兼容；新增可选 UUID 校验，旧无标识档通过。Dexie v3 账号内 legacyMappings 与新档事务创建，测试两页竞争仅创建一份、重试不覆盖、删除后拒绝复建。新增服务器标识往返/非法值/CAS 测试及客户端映射测试。独立副本 Web 152/152、B 独立92/92、Server16/16，tsc/build、变更文件 ESLint/Prettier 通过；Web 大包警告仍在。
+真实 Edge legacy-cloud-check.mjs 从最新 main 实际试玩页面点击保存，获得固定 integration-playtest 和 App 生成的 appWriteId。真实 HTTP 注册登录、显式导入账号 UUID 档、二次导入返回同 ID、云同步上传、下载、更新标识、旧版本409、下载另存、B 恢复及真实 GameApplication 世界恢复均通过；游客源记录完整不变。测试比较 JSON 不依赖属性顺序。App 的正式导入入口仍由 A 接入，未改 A/B/D 源码；公共契约待确认。

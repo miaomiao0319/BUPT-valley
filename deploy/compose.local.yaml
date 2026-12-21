@@ -1,0 +1,35 @@
+services:
+  backend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.server
+      target: runtime
+    environment:
+      HOST: 0.0.0.0
+      TRUST_PROXY: "1"
+      AUTH_ORIGIN: http://127.0.0.1:${LOCAL_PORT:-18080}
+      AUTH_DATABASE: ${AUTH_DATABASE_PATH:-/app/apps/server/data/campus.sqlite}
+      AUTH_DOCS: "1"
+      CLOUD_SAVES: "1"
+    volumes:
+      - campus-data:/app/apps/server/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.server
+      target: web
+    depends_on:
+      backend:
+        condition: service_healthy
+        restart: true
+    ports:
+      - "127.0.0.1:${LOCAL_PORT:-18080}:80"
+    restart: unless-stopped
+volumes:
+  campus-data:
