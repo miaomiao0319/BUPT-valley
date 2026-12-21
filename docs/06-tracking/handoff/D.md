@@ -150,7 +150,7 @@ D-P0-07 独立实现及验收完成，等待 PR 审核。正式共享契约适�
 - `GameStartScreen.onNewGame(requestId)` 和 `onContinue(saveId, requestId)` 返回 `completed` 或 `failed`。异常导致结果不明时界面锁定。App 核实后按原请求回传 `resolution={{ requestId, outcome: 'failed' | 'completed' }}`，明确失败可重试，成功保持锁定并由 App 进入游戏。普通查询状态更新不会解锁。
 - `ChallengeInvite.onAccept(requestId)` 返回 `started`、`checkpoint-failed`、`checkpoint-conflict` 或 `checkpoint-unconfirmed`。结果不明或冲突处理后，App 使用同一请求 ID 明确回传 `resolution`，确认未提交时返回 failed 授权原 challengeId 重试，确认已启动时返回 completed 并保持锁定。冲突可提供 `recovery` 的 `dirty`、`onReload`、`onCancel`，回调完成本身不会解除锁。取消重读、挑战机会及恢复成功后的挑战处理由 App/B 决定。
 - App 对每个新挑战以 challengeId 作为 ChallengeInvite 的 React key，启动界面每次独立挂载。请求 ID 由组件按实例生成，App 必须同时关联并验证当前会话、challengeId 和 requestId，再执行任何异步持久化、启动或状态更新。旧会话结果及旧请求回传必须丢弃。
-- `SavePanel` 和 `ChallengeResultView` 正常操作由 App 提供最终状态；未分类的回调拒绝保持锁定，由 App 接管 `verifying` 后转入确定状态。奖励成功与保存成功分别显示，重试保存使用已结算快照。D 不访问仓储、不写业务状态，也不生成存档或挑战 ID。
+- `SavePanel` 和 `ChallengeResultView` 正常操作由 App 提供最终状态。PR #18 复审后可直接回传按请求核实的结论，接入方式见下文。奖励成功与保存成功分别显示，重试保存使用已结算快照。D 不访问仓储、不写业务状态，也不生成存档或挑战 ID。
 - C Handoff 参考 `origin/C-wyf` 的 `206740e`。错误显示匹配 C 的内部结果代码。正式启动、检查点及恢复继续用主线实际接口，由 A 接入；C PR #15 合入后再按其实现复核异常保护，未引用其未合入代码。
 - Windows、Node v24.24.0、npm 11.21.3。全项目测试 Web 119 项、Server 4 项全部通过。前后端类型检查、Lint、Prettier、Web build 和三项文档检查通过。Web build 保留已有的大分块警告。PR Docs 和 Contract Changes 以已提交基线为范围，阶段一未提交差异另核对。
 - 独立开发预览可通过 Vite `/src/ui/preview.html` 访问。HTTP 已验证，预览为 Mock。当前尚缺浏览器人工交互复验及正式 App 的启动、恢复和课堂冲突验收。
@@ -160,3 +160,9 @@ D-P0-07 独立实现及验收完成，等待 PR 审核。正式共享契约适�
 - 奖励弹窗可以关闭。App 必须在弹窗之外持有已结算结果、保存状态和异步保存任务，通过 CampusUI 的 saveFeedback 与 SavePanel 持续反馈，重新打开时传入同一已结算结果。只允许重试保存，不得再次结算。
 - GameMenu 的 onSave、onLoad 语义由 App 定义。预览中均仅打开 SavePanel；若 App 的 onSave 直接写入，必须传入实时 saveStatus，saving、loading、verifying、conflict 及挑战中禁用。读取入口用于打开安全管理面板，实际读取仍受 SavePanel 与 App 校验约束。
 - 预览可选择核实为未提交或已完成，启动和课堂检查点异常后会模拟 App 回传对应请求的核实结果。该演示不代表 App、B 或 C 的正式联调已完成。
+
+## 2026-12-21 · PR #18 复审修复
+
+- D-REV-01。接入请求核实时，`SavePanel` 和 `ChallengeResultView` 从挂载起传入 `resolution={null}`。保存、重读和奖励保存重试回调接收 `requestId`，读取和删除在原存档摘要后附加该 ID。结果不明时让回调拒绝，App 按会话和请求核实后回传 `{ requestId, outcome: 'failed' | 'completed' }`，并同步更新正式保存状态。可直接回传最终结果，旧 ID 和普通状态更新不能解除该请求的锁。已经读取的核实结果在当前组件内保留。
+- 现有忽略附加参数且省略 `resolution` 的调用仍按原有 `verifying` 交接工作。正式接入采用按请求核实；关闭或重新挂载后，App 继续持有未完成任务和真实状态。以挑战身份关联奖励结果，确认提交后不重试保存或重新结算。
+- D-REV-02。Mock 读档恢复确认挑战已经启动时，把挑战设为激活并关闭邀请。确认未提交时保留邀请，允许在原挑战上重试。预览由 Mock 提供核实结果，正式 App、业务结算和仓储联调待验证。

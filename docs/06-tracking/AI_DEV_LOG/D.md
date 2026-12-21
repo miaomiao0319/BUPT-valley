@@ -203,3 +203,13 @@
 - 本机 `npm test` Web 126 项、Server 4 项全部通过。`npm run typecheck`、`npm run typecheck:server`、`npm run lint`、`npm run format:check`、`npm run build` 通过。构建保留大分块警告。首次 Lint 发现渲染时访问 ref，经调整后重跑通过。
 - Shared Docs、基于 origin/main 的 PR Docs 和 Contract Changes 检查通过，工作区差异通过 Git 空白检查。Vite 的预览 HTML、入口和 CampusOverlays 模块返回 HTTP 200。
 - 新增回归覆盖核实失败后恢复、核实成功锁定、旧请求结果、冲突恢复成功与失败、菜单状态以及结果弹窗重开。正式 App 还需遵循上述接口接入，浏览器人工验收待完成。
+
+### 2026-12-21 · PR #18 审核修复
+
+- 根据 A 的审核反馈，完善 SavePanel 和 ChallengeResultView 的保存异常核实机制。
+- 通过 requestId 匹配明确的核实结果，不再依赖 verifying 中间状态，并防止旧请求错误解锁及重复提交。
+- 修复 Mock 课堂挑战冲突恢复成功后未激活挑战、未关闭邀请弹窗的问题。
+- 新增 3 项回归测试。本机 Web 129 项、Server 4 项，共 133 项测试全部通过。
+- typecheck、lint、format:check、build、shared-docs 及工作区 Git 空白检查通过。
+- Codex 实现修改，GPT 完成代码和测试复核。
+- 未修改业务结算、存档仓储或其他成员负责的模块。正式 App 联调及本轮浏览器回归验收待完成。

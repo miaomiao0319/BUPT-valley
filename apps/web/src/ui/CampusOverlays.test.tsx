@@ -228,7 +228,7 @@ test('save panel confirms operations, hides revision and offers only conflict re
   fireEvent.click(screen.getByText('删除'));
   expect(actions.onDelete).not.toHaveBeenCalled();
   await act(async () => fireEvent.click(screen.getByText('确认')));
-  expect(actions.onDelete).toHaveBeenCalledWith(save);
+  expect(actions.onDelete).toHaveBeenCalledWith(save, expect.any(String));
   view.rerender(<SavePanel view={{ ...base, status: 'conflict' }} {...actions} />);
   expect(screen.getByText(/存档版本冲突/)).toBeTruthy();
   expect(screen.queryByText('手动保存')).toBeNull();
@@ -413,7 +413,7 @@ test('load confirmation uses a snapshot of the current revision', async () => {
   fireEvent.click(screen.getByRole('button', { name: '读取' }));
   await act(async () => fireEvent.click(screen.getByRole('button', { name: '确认' })));
   expect(actions.onLoad).toHaveBeenCalledOnce();
-  expect(actions.onLoad).toHaveBeenCalledWith(current);
+  expect(actions.onLoad).toHaveBeenCalledWith(current, expect.any(String));
 });
 
 test('failed challenge displays zero knowledge and saving progresses to saved', () => {
@@ -736,3 +736,101 @@ test.each(['checkpoint-unconfirmed', 'rejected'] as const)(
     expect(onDecline).not.toHaveBeenCalled();
   },
 );
+
+test.each(['completed', 'failed'] as const)(
+  'save panel accepts direct %s verification only for the matching request',
+  async (outcome) => {
+    const actions = props();
+    const onSave = vi.fn<(id: string) => Promise<void>>().mockRejectedValue(new Error('unknown'));
+    const panel = { ...actions, onSave };
+    const view = render(
+      <SavePanel {...panel} view={{ ...base, status: 'saved' }} resolution={null} />,
+    );
+    const saveButton = screen.getByRole('button', { name: '手动保存' });
+    await act(async () => fireEvent.click(saveButton));
+    const id = onSave.mock.calls[0]![0];
+    view.rerender(
+      <SavePanel
+        {...panel}
+        view={{ ...base, status: 'save-failed' }}
+        resolution={{ requestId: 'old', outcome }}
+      />,
+    );
+    expect(screen.getByRole('status').textContent).toContain('核实');
+    fireEvent.click(saveButton);
+    expect(onSave).toHaveBeenCalledOnce();
+    view.rerender(
+      <SavePanel
+        {...panel}
+        view={{ ...base, status: 'save-failed' }}
+        resolution={{ requestId: id, outcome }}
+      />,
+    );
+    if (outcome === 'completed') {
+      expect(screen.getByRole('status').textContent).toContain('已核实操作完成');
+      expect(onSave).toHaveBeenCalledOnce();
+      return;
+    }
+    expect(screen.getByText('操作未提交，请重试。')).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(saveButton);
+      fireEvent.click(saveButton);
+    });
+    expect(onSave).toHaveBeenCalledTimes(2);
+    expect(onSave.mock.calls[1]![0]).not.toBe(id);
+    expect(screen.getByRole('status').textContent).toContain('核实');
+  },
+);
+
+test('reward save accepts direct failure then completion without repeating a confirmed save', async () => {
+  const onRetrySave = vi
+    .fn<(id: string) => Promise<void>>()
+    .mockRejectedValue(new Error('unknown'));
+  const result = {
+    score: 8,
+    outcome: 'success' as const,
+    rewards: [{ label: '知识', value: 20 }],
+    onRetrySave,
+    onClose: vi.fn(),
+  };
+  const view = render(
+    <ChallengeResultView {...result} saveStatus="save-failed" resolution={null} />,
+  );
+  await act(async () => fireEvent.click(screen.getByText('重试保存')));
+  const id = onRetrySave.mock.calls[0]![0];
+  view.rerender(
+    <ChallengeResultView
+      {...result}
+      saveStatus="saved"
+      resolution={{ requestId: 'old', outcome: 'failed' }}
+    />,
+  );
+  expect(screen.queryByText('重试保存')).toBeNull();
+  expect(screen.getByRole('status').textContent).toContain('核实');
+  view.rerender(
+    <ChallengeResultView
+      {...result}
+      saveStatus="save-failed"
+      resolution={{ requestId: id, outcome: 'failed' }}
+    />,
+  );
+  const retry = screen.getByText('重试保存');
+  await act(async () => {
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+  });
+  expect(onRetrySave).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText('重试保存')).toBeNull();
+  view.rerender(
+    <ChallengeResultView
+      {...result}
+      saveStatus="save-failed"
+      resolution={{ requestId: onRetrySave.mock.calls[1]![0], outcome: 'completed' }}
+    />,
+  );
+  view.rerender(<ChallengeResultView {...result} saveStatus="save-failed" resolution={null} />);
+  expect(screen.getByText('已保存')).toBeTruthy();
+  expect(screen.getByText('知识 +20')).toBeTruthy();
+  expect(screen.queryByText('重试保存')).toBeNull();
+  expect(onRetrySave).toHaveBeenCalledTimes(2);
+});

@@ -191,6 +191,43 @@ export type StartupView =
 
 export type OperationResolution = { requestId: string; outcome: 'failed' | 'completed' };
 
+type SaveRequest = (requestId: string) => Promise<void> | void;
+
+function useSaveRequest(status: SaveStatus, resolution: OperationResolution | null | undefined) {
+  const scope = useId();
+  const sequence = useRef(0);
+  const lock = useRef(false);
+  const [request, setRequest] = useState<{
+    id: string;
+    phase: 'pending' | 'unknown' | OperationResolution['outcome'];
+  } | null>(null);
+
+  if (request?.phase === 'unknown') {
+    if (resolution?.requestId === request.id) {
+      setRequest({ id: request.id, phase: resolution.outcome });
+    } else if (resolution === undefined && status === 'verifying') {
+      // Legacy callers transfer the lock by publishing the verifying state.
+      setRequest(null);
+    }
+  }
+
+  async function run(operation: SaveRequest) {
+    if (lock.current || request?.phase === 'unknown') return;
+    lock.current = true;
+    const id = `${scope}:${++sequence.current}`;
+    setRequest({ id, phase: 'pending' });
+    try {
+      await operation(id);
+      setRequest(null);
+    } catch {
+      setRequest({ id, phase: 'unknown' });
+    } finally {
+      lock.current = false;
+    }
+  }
+  return { phase: request?.phase, run };
+}
+
 export function GameStartScreen({
   view,
   onNewGame,
@@ -357,26 +394,28 @@ export function SavePanel({
   onReload,
   onCancelConflict,
   onClose,
+  resolution,
 }: {
   view: SaveView;
-  onSave?: SaveOperation;
-  onLoad: (save: SaveSummary) => Promise<void> | void;
-  onDelete: (save: SaveSummary) => Promise<void> | void;
-  onReload: SaveOperation;
+  onSave?: SaveRequest;
+  onLoad: (save: SaveSummary, requestId: string) => Promise<void> | void;
+  onDelete: (save: SaveSummary, requestId: string) => Promise<void> | void;
+  onReload: SaveRequest;
   onCancelConflict: () => void;
   onClose: () => void;
+  resolution?: OperationResolution | null;
 }) {
-  const [pending, setPending] = useState(false);
-  const [unconfirmed, setUnconfirmed] = useState(false);
+  const request = useSaveRequest(view.status, resolution);
   const [confirmation, setConfirmation] = useState<{
     kind: 'load' | 'delete';
     save: SaveSummary;
   } | null>(null);
-  const lock = useRef(false);
-  // A rejected command stays locked until App takes over verification.
-  if (unconfirmed && view.status === 'verifying') setUnconfirmed(false);
-  const verifying = view.status === 'verifying' || unconfirmed;
-  const busy = pending || verifying || view.status === 'saving' || view.status === 'loading';
+  const verifying = view.status === 'verifying' || request.phase === 'unknown';
+  const busy =
+    request.phase === 'pending' ||
+    verifying ||
+    view.status === 'saving' ||
+    view.status === 'loading';
   const disabled = busy || view.challengeActive || view.status === 'conflict';
   const target = confirmation && view.saves.find((save) => save.id === confirmation.save.id);
   const validConfirmation =
@@ -387,22 +426,17 @@ export function SavePanel({
   if (confirmation && !validConfirmation) {
     setConfirmation(null);
   }
-  async function run(operation: SaveOperation) {
-    if (lock.current || busy || view.challengeActive) return;
-    lock.current = true;
-    setPending(true);
-    try {
-      await operation();
-    } catch {
-      setUnconfirmed(true);
-    } finally {
-      lock.current = false;
-      setPending(false);
-    }
+  function run(operation: SaveRequest) {
+    if (!busy && !view.challengeActive) return request.run(operation);
   }
   return (
     <Dialog title="存档管理" onClose={busy ? undefined : onClose}>
-      <SaveIndicator status={verifying ? 'verifying' : view.status} dirty={view.dirty} />
+      {request.phase === 'completed' && !busy ? (
+        <p role="status">已核实操作完成{view.dirty && ' · 有未保存进度'}</p>
+      ) : (
+        <SaveIndicator status={verifying ? 'verifying' : view.status} dirty={view.dirty} />
+      )}
+      {request.phase === 'failed' && !busy && <p role="alert">操作未提交，请重试。</p>}
       {view.errorCode && <p role="alert">{saveErrorText[view.errorCode]}</p>}
       {view.challengeActive && <p>挑战期间无法保存、读取或删除。</p>}
       {view.status === 'conflict' ? (
@@ -460,7 +494,9 @@ export function SavePanel({
             onClick={() => {
               const item = validConfirmation;
               setConfirmation(null);
-              void run(() => (item.kind === 'load' ? onLoad(item.save) : onDelete(item.save)));
+              void run((id) =>
+                item.kind === 'load' ? onLoad(item.save, id) : onDelete(item.save, id),
+              );
             }}
           >
             确认
@@ -602,31 +638,26 @@ export function ChallengeResultView({
   saveStatus,
   onRetrySave,
   onClose,
+  resolution,
 }: {
   score: number;
   outcome: 'success' | 'failure';
   rewards: readonly { label: string; value: number }[];
   saveStatus: 'idle' | 'saving' | 'saved' | 'save-failed' | 'verifying' | 'conflict';
-  onRetrySave: SaveOperation;
+  onRetrySave: SaveRequest;
   onClose: () => void;
+  resolution?: OperationResolution | null;
 }) {
-  const lock = useRef(false);
-  const [retrying, setRetrying] = useState(false);
-  const [unconfirmed, setUnconfirmed] = useState(false);
-  if (unconfirmed && saveStatus === 'verifying') setUnconfirmed(false);
-  async function retry() {
-    if (lock.current || unconfirmed || saveStatus !== 'save-failed') return;
-    lock.current = true;
-    setRetrying(true);
-    try {
-      await onRetrySave();
-    } catch {
-      setUnconfirmed(true);
-    } finally {
-      lock.current = false;
-      setRetrying(false);
-    }
-  }
+  const request = useSaveRequest(saveStatus, resolution);
+  const retrying = request.phase === 'pending';
+  const displayStatus =
+    request.phase === 'unknown'
+      ? 'verifying'
+      : request.phase === 'completed' && (saveStatus === 'save-failed' || saveStatus === 'idle')
+        ? 'saved'
+        : request.phase === 'failed' && (saveStatus === 'idle' || saveStatus === 'saved')
+          ? 'save-failed'
+          : saveStatus;
   return (
     <Dialog title="挑战结果" onClose={onClose}>
       <p>{outcome === 'success' ? '挑战成功' : '挑战失败'}</p>
@@ -642,19 +673,17 @@ export function ChallengeResultView({
       ) : (
         <p>暂无奖励</p>
       )}
-      {(saveStatus === 'saving' || retrying) && <p role="status">保存中</p>}
-      {saveStatus === 'saved' && !retrying && !unconfirmed && <p role="status">已保存</p>}
-      {(saveStatus === 'verifying' || unconfirmed) && (
-        <p role="status">正在核实保存结果，奖励仍显示在这里。</p>
-      )}
-      {saveStatus === 'conflict' && (
+      {(displayStatus === 'saving' || retrying) && <p role="status">保存中</p>}
+      {displayStatus === 'saved' && !retrying && <p role="status">已保存</p>}
+      {displayStatus === 'verifying' && <p role="status">正在核实保存结果，奖励仍显示在这里。</p>}
+      {displayStatus === 'conflict' && (
         <p role="status">存档版本冲突，奖励仍显示在这里。请在存档管理中处理冲突。</p>
       )}
-      {saveStatus === 'save-failed' && !retrying && !unconfirmed && (
+      {displayStatus === 'save-failed' && !retrying && (
         <p role="status">保存失败，奖励仍显示在这里。</p>
       )}
-      {((saveStatus === 'save-failed' && !unconfirmed) || retrying) && (
-        <button disabled={retrying || saveStatus !== 'save-failed'} onClick={() => void retry()}>
+      {(displayStatus === 'save-failed' || retrying) && (
+        <button disabled={retrying} onClick={() => void request.run(onRetrySave)}>
           重试保存
         </button>
       )}

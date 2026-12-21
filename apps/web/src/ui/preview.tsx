@@ -79,6 +79,9 @@ function Preview() {
   const [unknownStartup, setUnknownStartup] = useState(false);
   const [startupResolution, setStartupResolution] = useState<OperationResolution | null>(null);
   const [challengeResolution, setChallengeResolution] = useState<OperationResolution | null>(null);
+  const [unknownSave, setUnknownSave] = useState(false);
+  const [saveResolution, setSaveResolution] = useState<OperationResolution | null>(null);
+  const [rewardResolution, setRewardResolution] = useState<OperationResolution | null>(null);
   const checkpointRequest = useRef('');
 
   function readyStartup(): StartupView {
@@ -139,11 +142,31 @@ function Preview() {
     return 'completed';
   }
 
-  async function simulateSave() {
+  async function simulateSave(requestId?: string, reward = false) {
+    if (requestId && unknownSave) {
+      setUnknownSave(false);
+      if (reward) {
+        setStatus('saving');
+        setResultSaveStatus('saving');
+      }
+      window.setTimeout(() => {
+        const finalStatus = verifyOutcome === 'completed' ? 'saved' : 'save-failed';
+        setStatus(finalStatus);
+        if (finalStatus === 'saved') setDirty(false);
+        const result = { requestId, outcome: verifyOutcome };
+        if (reward) {
+          setResultSaveStatus(finalStatus);
+          setRewardResolution(result);
+        } else setSaveResolution(result);
+      }, 1600);
+      throw new Error('Mock: save result unknown');
+    }
     setStatus('saving');
+    if (reward) setResultSaveStatus('saving');
     await waitForMock();
     setDirty(false);
     setStatus('saved');
+    if (reward) setResultSaveStatus('saved');
   }
 
   // Result-specific mock state is separate from manual save operations.
@@ -268,6 +291,14 @@ function Preview() {
         </div>
         <div>
           <button onClick={() => void simulateSave()}>模拟自动保存</button>
+          <label>
+            <input
+              type="checkbox"
+              checked={unknownSave}
+              onChange={(event) => setUnknownSave(event.target.checked)}
+            />
+            下次手动保存或奖励重试结果不明
+          </label>
           <button
             onClick={() => {
               setDirty(true);
@@ -315,6 +346,7 @@ function Preview() {
       {screen === 'saves' && (
         <SavePanel
           view={{ status, dirty, challengeActive: active, saves }}
+          resolution={saveResolution}
           {...(!startupManage && { onSave: simulateSave })}
           onLoad={async (save) => {
             setStatus('loading');
@@ -390,6 +422,8 @@ function Preview() {
                   requestId: checkpointRequest.current,
                   outcome: 'completed',
                 });
+                setActive(true);
+                setScreen('none');
                 setNotice('模拟：App 确认挑战已启动');
               }
             },
@@ -414,14 +448,8 @@ function Preview() {
             { label: '校园经验', value: outcome === 'success' ? 8 : 2 },
           ]}
           saveStatus={resultSaveStatus}
-          onRetrySave={async () => {
-            setResultSaveStatus('saving');
-            setStatus('saving');
-            await waitForMock();
-            setResultSaveStatus('saved');
-            setStatus('saved');
-            setDirty(false);
-          }}
+          resolution={rewardResolution}
+          onRetrySave={(requestId) => simulateSave(requestId, true)}
           onClose={() => setScreen('none')}
         />
       )}
