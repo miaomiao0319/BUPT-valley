@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { SaveIndicator, type SaveView } from './CampusOverlays';
 import './campus.css';
 
 // Internal presentation data, not a frozen team contract.
@@ -46,10 +47,12 @@ export function Progress({ label, value }: { label: string; value: number }) {
 }
 export function CampusUI({
   data,
+  saveFeedback,
   onPanelChange,
   onAction,
 }: {
   data: CampusData;
+  saveFeedback?: Pick<SaveView, 'status' | 'dirty'>;
   onPanelChange: (open: boolean) => void;
   onAction: (action: 'tasks' | 'menu') => void;
 }) {
@@ -72,8 +75,10 @@ export function CampusUI({
             {data.semester} · 第{data.day}天 · {data.weekday}
           </strong>
           <p>
-            {data.time} · {data.location} / 本地保存：{data.saveStatus}
+            {data.time} · {data.location}
+            {!saveFeedback && <> / 本地保存：{data.saveStatus}</>}
           </p>
+          {saveFeedback && <SaveIndicator {...saveFeedback} />}
           <p>
             体力 {data.energy} · 饱腹 {data.hunger} · 邮币 {data.coins} · 校园经验 {data.experience}
           </p>
