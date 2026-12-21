@@ -1,0 +1,70 @@
+.p1-preview {
+  max-width: 42rem;
+  margin: 3rem auto;
+  padding: 1rem;
+  color: #203544;
+  font:
+    1rem system-ui,
+    sans-serif;
+}
+.p1-game {
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid #8caabe;
+  border-radius: 0.75rem;
+}
+.p1-actions,
+.p1-telemetry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+.p1-actions {
+  margin-block: 0.75rem;
+}
+.p1-telemetry {
+  justify-content: space-between;
+}
+.p1-preview button,
+.p1-preview input,
+.p1-preview select {
+  font: inherit;
+  padding: 0.35rem;
+}
+.p1-snake {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  max-width: 24rem;
+  background: #142b39;
+  gap: 1px;
+  padding: 0.25rem;
+}
+.p1-snake span {
+  aspect-ratio: 1;
+  background: #213f4e;
+}
+.p1-snake [data-cell='head'] {
+  background: #b8ffd9;
+}
+.p1-snake [data-cell='body'] {
+  background: #56bf94;
+}
+.p1-snake [data-cell='virus'] {
+  background: #ffce60;
+  border-radius: 50%;
+}
+.p1-snake [data-cell='obstacle'] {
+  background: #aeb8be;
+}
+.p1-words {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.4rem;
+  max-width: 24rem;
+}
+.p1-words > * {
+  min-height: 3.5rem;
+  background: #e0edf4;
+  border-radius: 0.75rem;
+}
