@@ -135,3 +135,26 @@ GameApplication 通过 isFocusPaused、subscribeFocusPause 和 resumeAfterFocusL
 - 全局失焦恢复时为运行中的小游戏恢复焦点，玩家主动暂停的状态保留；D 已同意本次小游戏焦点接口调整，待 D 复审。
 - 校园地图开启时阻断世界输入、时钟和地点交互，关闭时沿用之前的暂停状态。
 - 课前十分钟签到业务规则仍待 B 确认，不能视作已获批准。
+
+## A-P0-08 / A-P0-11 · 正式游戏接入（基线 24254c5）
+
+- 默认 GameStartScreen 查询本地档。新建使用 UUID，继续和管理按更新时间展示，读取核对所选版本，删除执行 CAS。运行中不能删除当前档。旧 integration-playtest 可继续，业务 v1 恢复后写回 v2。沿用本地仓储，账号和云同步入口未接入。开发服务器加 ?debug=1 进入原联调练习区。
+- 校园菜单与存档管理、挑战邀请与结果使用 D 面板。App 持有检查点、独占锁和奖励，写入失败只核对或重试保存。宿舍睡觉独立确认，按 B 的时钟版本执行，日终事件合并保存，第七天结算后可开启下一学期。沿用原宿舍区域映射。游戏机制不在 UI 重新计算。
+- 验证：Web 172、Server 16、B 独立 115 通过。Chrome 隔离环境验证启动、手动保存、刷新继续、双档切换及删除非当前档。连续七天睡觉与结算、挑战失败恢复由自动测试覆盖，尚未真人完整游玩一学期。
+
+### B-P1-06 场景后续（未建模）
+
+1. 猫、狗各一套像素风模型，定义脚底、头部、前爪锚点、体积与交互半径。出生点需选可达地面，不能占用建筑入口。由世界层提供真实 nearbyPetId 和 locationId。
+2. 待机、走跑转向、进食和抚摸反馈。30 好感可抚摸，60 可跟随，80 可合照，100 对应猫蹭头 head-bump、狗击掌 high-five。由 petInfo 判定解锁，专属动作需玩家同步动画。粮食和食盆可做道具，风味餐厅复用现有建筑。
+3. 单宠跟随需避障、转弯保持距离、脱离卡点、切图落位与禁入区隐藏。读档从 pets.following 重建，跨日、睡觉跨日和结算按 B 状态停止。合照需双主体构图、遮挡检测、退出恢复原视角。称号、按钮和纪念页由 D 展示。
+
+## B-P1-06 · 宠物世界层、合照相机、联调桥接与多视角模型预览（2026-12-21）
+
+- 在 `apps/web/src/world/PetSystem.ts` 与 `WorldRuntime.ts` 完成猫狗可达出生点（不占用建筑入口）、真实距离 `nearbyPetId` 判定、单宠跟随多角度建筑避障、卡死/超距安全回位、切图与读档位置恢复及禁入场景隐藏。
+- `WorldRuntime.ts` 与 `GameApplication.ts` 接入合照摄像机模式（双主体构图、Raycaster 遮挡检测与拉近、Layer 1 防建筑遮挡、退出与 Esc 完整恢复原视角及第一/第三人称状态）；`PrototypeIntegration.tsx` 在初始化、读档、`pet.followChanged`、跨日/结算及宿舍睡觉后同步 `pets.following`。
+- `apps/web/src/app/PetBridge.tsx` 提供与 D 对齐的 `PetPanelProps` 联调契约与默认集成面板，支持买粮、投喂、抚摸、跟随/远程停止、合照、满好感专属动作与称号解锁提示，预留 `PetPanel` 注入槽位待 D 正式宠物 UI 合入后替换。
+- 新增 `apps/web/src/world/PetCatalog.ts` 与 `PetModelBuilder.ts`（精细切角体素风格，与 `createCampusWalker` 保持统一像素美术语言；4 种猫 + 4 种狗共 8 种款式，全部实现 `PetVisual` 接口，单关节阶梯体素尾巴自然摆动）及五视角实时预览页 `apps/web/src/world/pet-preview.html`（主视角 360° 轨道+玩家身高对比，及正/侧/背/45°俯视四联视图）。
+- **用户已确认保留全部 8 种猫狗款式**：`cat-ginger`（胖橘猫）、`cat-calico`（三花猫）、`cat-tuxedo`（奶牛猫）、`cat-ragdoll`（布偶猫）、`dog-shiba`（赤柴犬）、`dog-corgi`（小柯基）、`dog-retriever`（金毛犬）、`dog-husky`（哈士奇）。`WorldRuntime.ts` 当前默认挂载 `cat-ginger` 与 `dog-shiba`，并保留 `petVisualFactory` 注入能力。
+- 新增 `apps/web/src/world/PetProps.ts`（猫鱼纹食盆 / 狗骨头纹食盆 + 漂浮像素爱心特效，均挂 Layer 1 防建筑淡化遮挡），并在 `TeachingLot.ts` 中为 `createCampusWalker` 增加腰部前倾与手臂联动的 `setInteraction('eat' | 'stroke' | 'head-bump' | 'high-five' | 'photo')` 同步动作，已接入 `WorldRuntime.ts` 与 `pet-preview.tsx`（玩家开始移动时自动打断互动动作，不锁操作）。
+- **PR / 跨模块协作提醒（致 B、D 及涉及宠物接口的成员）**：目前 B 的 `pets.ts` 仅使用 `PetId = 'cat' | 'dog'`，D 尚未合入正式宠物 UI。发起 PR 时请相关成员共同确认这 8 种猫狗款式在玩法与界面上的使用方案（例如：玩家自选外观/皮肤切换、按好感度解锁外观、校园内多只宠物同时漫游、或按日期轮换出现），以及是否需要在 `PetState` / 存档快照中新增 `variantId` 等持久化字段。
+- 验证：`format:check`、`typecheck`、`lint`、`npm test`（Web 24 文件 183 项、Server 16 项）及 `build`（含既有大分块提示）全部通过；真实浏览器主场景试玩验收待人工进行。

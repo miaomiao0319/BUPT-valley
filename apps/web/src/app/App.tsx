@@ -1,6 +1,10 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { GameApplication } from './GameApplication';
 import { sites, mapBounds, mapScale, roads, lake, sports } from '../world/CampusLayout';
+import { getPetVariantSpec, type PetVariantId } from '../world/PetCatalog';
+import { PET_IDS, type PetRuntimeState } from '../world/PetSystem';
+import type { PetId } from '../world/PetVisual';
+import { PetVariantLegendBadge, PetVariantMapIcon } from './PetMapIcons';
 import './CampusPreview.css';
 import { PrototypeIntegration } from './PrototypeIntegration';
 
@@ -31,7 +35,9 @@ const mapLabels: { x: number; y: number; lines: string[] }[] = [
   { x: 1090, y: 206, lines: ['医务室'] },
 ];
 
-export function App() {
+export function App({
+  debug = import.meta.env.DEV && new URLSearchParams(window.location.search).get('debug') === '1',
+}: { debug?: boolean } = {}) {
   const container = useRef<HTMLDivElement>(null);
   const app = useRef<GameApplication | null>(null);
   const [application, setApplication] = useState<GameApplication | null>(null);
@@ -50,9 +56,18 @@ export function App() {
   const [mapOpen, setMapOpen] = useState(false);
   const [firstPerson, setFirstPerson] = useState(false);
   const [position, setPosition] = useState<[number, number, number] | null>(null);
+  const [petStates, setPetStates] = useState<Record<PetId, PetRuntimeState> | null>(null);
+  const [petVariants, setPetVariants] = useState<Record<PetId, PetVariantId>>({
+    cat: 'cat-ginger',
+    dog: 'dog-shiba',
+  });
   useEffect(() => {
     if (!mapOpen || !application) return;
-    const update = () => setPosition(application.getWorldSnapshot()?.position ?? null);
+    const update = () => {
+      setPosition(application.getWorldSnapshot()?.position ?? null);
+      setPetStates(application.getPetStates?.() ?? null);
+      if (application.getPetVariants) setPetVariants(application.getPetVariants());
+    };
     update();
     const timer = window.setInterval(update, 150);
     return () => window.clearInterval(timer);
@@ -79,22 +94,25 @@ export function App() {
       application.dispose();
     };
   }, []);
-  const toggle = () => {
+  const toggle = (event: MouseEvent<HTMLButtonElement>) => {
     app.current?.setMode(mode === 'PAUSED' ? 'EXPLORING' : 'PAUSED');
+    event.currentTarget.blur();
   };
   return (
     <main className="campus-shell">
       <div ref={container} className="campus-view" aria-label="世界场景" />
       <header className="campus-header">
         <div>
-          <h1>邮苑物语 · 场景原型</h1>
+          <h1>{debug ? '邮苑物语 · 场景原型' : '邮苑物语'}</h1>
           <p>沙河校区 · {firstPerson ? '第一人称' : '第三人称'}</p>
         </div>
-        <button onClick={toggle}>{mode === 'PAUSED' ? '继续' : '暂停'}</button>
+        <button disabled={mode !== 'EXPLORING' && mode !== 'PAUSED'} onClick={toggle}>
+          {mode === 'PAUSED' ? '继续' : '暂停'}
+        </button>
       </header>
       <nav className="campus-navigation" aria-label="校区视角">
         <button
-          disabled={!ready}
+          disabled={!ready || (mode !== 'EXPLORING' && mode !== 'PAUSED')}
           onClick={() => {
             app.current?.setFirstPerson(!firstPerson);
             setFirstPerson(!firstPerson);
@@ -103,7 +121,7 @@ export function App() {
           {firstPerson ? '第三人称' : '第一人称'}
         </button>
         <button
-          disabled={!ready}
+          disabled={!ready || (mode !== 'EXPLORING' && mode !== 'PAUSED')}
           onClick={() => {
             app.current?.setMapOpen(true);
             setMapOpen(true);
@@ -186,6 +204,23 @@ export function App() {
                   ))}
                 </text>
               ))}
+              {petStates &&
+                PET_IDS.map((petId) => {
+                  const pet = petStates[petId];
+                  if (!pet?.visible) return null;
+                  const variantId = petVariants[petId];
+                  const spec = getPetVariantSpec(variantId);
+                  return (
+                    <PetVariantMapIcon
+                      key={petId}
+                      variantId={variantId}
+                      x={pet.position[0] / mapScale + 1025}
+                      y={pet.position[2] / mapScale + 753.5}
+                      following={pet.following}
+                      label={`${spec.name}${pet.following ? '（跟随中）' : ''}`}
+                    />
+                  );
+                })}
               {position && (
                 <g
                   transform={`translate(${position[0] / mapScale + 1025} ${position[2] / mapScale + 753.5})`}
@@ -204,7 +239,21 @@ export function App() {
               )}
             </svg>
             <p className="campus-map-legend">
-              <span aria-hidden="true">◆</span> 当前位置
+              <span className="campus-map-legend-item">
+                <span aria-hidden="true">◆</span> 当前位置
+              </span>
+              {PET_IDS.map((petId) => {
+                const variantId = petVariants[petId];
+                const spec = getPetVariantSpec(variantId);
+                const following = petStates?.[petId]?.following ?? false;
+                return (
+                  <span key={petId} className="campus-map-legend-item">
+                    <PetVariantLegendBadge variantId={variantId} />
+                    {spec.name}
+                    {following ? '（跟随中）' : ''}
+                  </span>
+                );
+              })}
             </p>
           </div>
         </div>
@@ -214,7 +263,7 @@ export function App() {
           {error}
         </p>
       )}
-      {application && <PrototypeIntegration application={application} />}
+      {application && <PrototypeIntegration debug={debug} application={application} />}
       {focusPaused && (
         <div
           className="focus-pause-overlay"

@@ -10,6 +10,7 @@ export type BuildingKind =
   | 'activity'
   | 'office'
   | 'dorm'
+  | 'south-dorm'
   | 'design'
   | 'automation';
 export type CampusSite = {
@@ -223,7 +224,9 @@ export const sites: CampusSite[] = [
     name: '雁南园 S1／信息楼',
     outline: [[583, 773, 622, 851]],
     approach: [572, 820],
-    height: 12,
+    kind: 'south-dorm',
+    facing: 3,
+    height: 15,
   },
   {
     id: 'south-dorm-s2',
@@ -233,14 +236,18 @@ export const sites: CampusSite[] = [
       [726, 803, 757, 858],
     ],
     approach: [686, 829],
-    height: 12,
+    kind: 'south-dorm',
+    facing: 0,
+    height: 15,
   },
   {
     id: 'south-dorm-s3',
     name: '雁南园 S3',
     outline: [[635, 882, 757, 912]],
     approach: [686, 921],
-    height: 12,
+    kind: 'south-dorm',
+    facing: 0,
+    height: 15,
   },
   {
     id: 'south-dorm-s4',
@@ -250,7 +257,9 @@ export const sites: CampusSite[] = [
       [728, 999, 757, 1071],
     ],
     approach: [679, 1012],
-    height: 12,
+    kind: 'south-dorm',
+    facing: 0,
+    height: 15,
   },
   {
     id: 'south-dorm-s5',
@@ -261,7 +270,9 @@ export const sites: CampusSite[] = [
       [728, 1103, 757, 1145],
     ],
     approach: [684, 1116],
-    height: 12,
+    kind: 'south-dorm',
+    facing: 0,
+    height: 15,
   },
   {
     id: 'south-dorm-s6',
@@ -272,7 +283,9 @@ export const sites: CampusSite[] = [
       [632, 1185, 671, 1213],
     ],
     approach: [693, 1246],
-    height: 12,
+    kind: 'south-dorm',
+    facing: 1,
+    height: 15,
   },
 ];
 

@@ -104,7 +104,7 @@ export function CampusUI({
           </p>
         </Card>
         <nav>
-          <Button onClick={() => panel(true)}>课程</Button>
+          <Button onClick={() => panel(!open)}>课程</Button>
           <Button onClick={() => onAction('tasks')}>任务</Button>
           <Button onClick={() => onAction('menu')}>菜单</Button>
           {features && <Button onClick={features.onBoard}>公告板</Button>}

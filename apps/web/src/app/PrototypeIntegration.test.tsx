@@ -91,7 +91,7 @@ test.each(['exit', 'reload', 'failed-reload', 'lost-receipt', 'lost-receipt-conf
       getWorldSnapshot: () => world,
       restoreWorldSnapshot: vi.fn(() => true),
     } as unknown as GameApplication;
-    render(<PrototypeIntegration application={application} />);
+    render(<PrototypeIntegration debug application={application} />);
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
     await waitFor(() => expect(screen.getByText(/上次保存成功/)).toBeTruthy());
     const port = vi
@@ -262,7 +262,7 @@ test('connects gameplay, practice mode and the local checkpoint', async () => {
     getWorldSnapshot: () => world,
     restoreWorldSnapshot: vi.fn(() => true),
   } as unknown as GameApplication;
-  render(<PrototypeIntegration application={application} />);
+  render(<PrototypeIntegration debug application={application} />);
   expect(screen.getByText(/高等数学（未签到）/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() => expect(screen.getByText(/上次保存成功/)).toBeTruthy());
@@ -298,7 +298,7 @@ test('connects gameplay, practice mode and the local checkpoint', async () => {
   });
   expect(screen.getByRole('button', { name: /课程签到/ })).toBeTruthy();
   fireEvent.keyDown(window, { key: 'e' });
-  expect(screen.getByText(/是否接受课堂挑战/)).toBeTruthy();
+  await screen.findByRole('button', { name: '接受挑战' });
   await waitFor(() =>
     expect(screen.getByRole('button', { name: '接受挑战' }).hasAttribute('disabled')).toBe(false),
   );
@@ -312,21 +312,76 @@ test('connects gameplay, practice mode and the local checkpoint', async () => {
     throw new DOMException('写入失败', 'QuotaExceededError');
   });
   fireEvent.click(screen.getByRole('button', { name: '返回校园' }));
-  await screen.findByRole('button', { name: '核对后重试保存奖励' });
+  await screen.findByRole('button', { name: '重试保存' });
   const settledBeforeRetry = port.getSnapshot();
   failedWrite.mockRestore();
-  fireEvent.click(screen.getByRole('button', { name: '核对后重试保存奖励' }));
-  await waitFor(() => expect(screen.getByText(/已保存到本地/)).toBeTruthy());
+  fireEvent.click(screen.getByRole('button', { name: '重试保存' }));
+  await screen.findByText('已保存');
   expect(port.getSnapshot()).toEqual(settledBeforeRetry);
   expect(
     port.stateReader.getState().courses.records.find((item) => item.sessionId === session.sessionId)
       ?.challengeStatus,
   ).toBe('settled');
-  fireEvent.click(screen.getByRole('button', { name: '返回校园' }));
+  fireEvent.click(screen.getByRole('button', { name: /关闭/ }));
   fireEvent.click(screen.getByRole('button', { name: '读取' }));
   await waitFor(() => expect(screen.getByText(/已读取本地存档/)).toBeTruthy());
   expect(
     port.stateReader.getState().courses.records.find((item) => item.sessionId === session.sessionId)
       ?.challengeStatus,
   ).toBe('settled');
+});
+
+test('宿舍睡觉可取消，满体力连续七天结算后开启新学期并存档', async () => {
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: {
+      request: async (_name: string, _options: unknown, fn: (lock: object) => Promise<unknown>) =>
+        fn({}),
+    },
+  });
+  const dorm = sites.find((s) => s.id === 'north-dorm-a')!;
+  const [x, z] = toWorld(...dorm.approach);
+  const location = findInteractionLocation([x, 0.73, z]);
+  let mode = 'EXPLORING';
+  const noop = () => () => {};
+  const application = {
+    getMode: () => mode,
+    setMode: (next: string) => {
+      mode = next;
+      return true;
+    },
+    subscribeMode: noop,
+    setGameplayClock: vi.fn(),
+    getInteractionLocation: () => location,
+    subscribeInteractionLocation: noop,
+    onInteractionRequested: noop,
+    isFocusPaused: () => false,
+    subscribeFocusPause: noop,
+    getWorldSnapshot: () => ({ sceneId: 'shahe-campus', position: [x, 0.73, z], rotationY: 0 }),
+  } as unknown as GameApplication;
+  render(<PrototypeIntegration application={application} />);
+  const click = async (name: string) => {
+    const button = await screen.findByRole('button', { name });
+    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(button);
+  };
+  await click('开始新游戏');
+  await click('睡觉');
+  await click('取消');
+  for (let day = 1; day <= 7; day++) {
+    await click('睡觉');
+    expect(screen.getByText('第' + day + '天 · 08:00')).toBeTruthy();
+    await click('确认睡觉');
+  }
+  await screen.findByText('第1学期结算');
+  await click('开始下一学期');
+  await screen.findByText(/第2学期 · 第1天/);
+  await screen.findByRole('button', { name: '睡觉' });
+  const repo = createLocalSaveRepository();
+  const list = await repo.list();
+  expect(list).toMatchObject({
+    ok: true,
+    data: [{ revision: 9, summary: { semesterNumber: 2, day: 1 } }],
+  });
+  repo.close();
 });

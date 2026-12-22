@@ -8,6 +8,31 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+type MockWorld = Awaited<ReturnType<typeof createWorld>>;
+function createMockWorld(overrides: Partial<MockWorld> = {}): MockWorld {
+  return {
+    dispose: vi.fn(),
+    setEnabled: vi.fn(),
+    setFirstPerson: vi.fn(),
+    visit: vi.fn(),
+    showOverview: vi.fn(),
+    getSnapshot: vi.fn(),
+    restoreSnapshot: vi.fn(),
+    getNearbyPet: vi.fn(() => null),
+    getPetStates: vi.fn(),
+    getPetVariants: vi.fn(() => ({ cat: 'cat-ginger' as const, dog: 'dog-shiba' as const })),
+    setFollowingPet: vi.fn(),
+    playPetReaction: vi.fn(),
+    enterPhotoMode: vi.fn(() => true),
+    exitPhotoMode: vi.fn(),
+    enterDormRoom: vi.fn(() => false),
+    setDormPhase: vi.fn(),
+    exitDormRoom: vi.fn(),
+    setPlayerOutfit: vi.fn(),
+    ...overrides,
+  };
+}
+
 test('publishes entrance and exit and rejects interaction outside the area', async () => {
   let frame: FrameRequestCallback = () => {};
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
@@ -17,15 +42,11 @@ test('publishes entrance and exit and rejects interaction outside the area', asy
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
   const [x, z] = toWorld(...sites.find((site) => site.id === 'teaching')!.approach);
   let position: [number, number, number] = [x, 0.73, z];
-  vi.mocked(createWorld).mockResolvedValue({
-    dispose: vi.fn(),
-    setEnabled: vi.fn(),
-    setFirstPerson: vi.fn(),
-    visit: vi.fn(),
-    showOverview: vi.fn(),
-    getSnapshot: () => ({ sceneId: 'shahe-campus', position, rotationY: 0 }),
-    restoreSnapshot: vi.fn(),
-  });
+  vi.mocked(createWorld).mockResolvedValue(
+    createMockWorld({
+      getSnapshot: () => ({ sceneId: 'shahe-campus', position, rotationY: 0 }),
+    }),
+  );
   const app = new GameApplication();
   const changed = vi.fn();
   const requested = vi.fn();
@@ -53,15 +74,7 @@ test('disposes a world that finishes initialization after application disposal',
   const app = new GameApplication();
   const pending = app.initialize(document.createElement('div'));
   app.dispose();
-  finish({
-    dispose,
-    setFirstPerson: vi.fn(),
-    setEnabled: vi.fn(),
-    visit: vi.fn(),
-    showOverview: vi.fn(),
-    getSnapshot: vi.fn(),
-    restoreSnapshot: vi.fn(),
-  });
+  finish(createMockWorld({ dispose }));
   await pending;
   expect(dispose).toHaveBeenCalledOnce();
 });
@@ -102,15 +115,7 @@ test('advances injected gameplay only during visible exploration and resets the 
   const step = (time: number) => callback?.(time);
   const advanceTime = vi.fn();
   const setEnabled = vi.fn();
-  vi.mocked(createWorld).mockResolvedValue({
-    dispose: vi.fn(),
-    setFirstPerson: vi.fn(),
-    setEnabled,
-    visit: vi.fn(),
-    showOverview: vi.fn(),
-    getSnapshot: vi.fn(),
-    restoreSnapshot: vi.fn(),
-  });
+  vi.mocked(createWorld).mockResolvedValue(createMockWorld({ setEnabled }));
   const app = new GameApplication({ advanceTime });
   await app.initialize(document.createElement('div'));
   step(100);
@@ -152,15 +157,12 @@ test('campus map blocks movement, interactions and clock without changing an exi
   const [x, z] = toWorld(...sites.find((site) => site.id === 'teaching')!.approach);
   const setEnabled = vi.fn();
   const advanceTime = vi.fn();
-  vi.mocked(createWorld).mockResolvedValue({
-    dispose: vi.fn(),
-    setEnabled,
-    setFirstPerson: vi.fn(),
-    visit: vi.fn(),
-    showOverview: vi.fn(),
-    getSnapshot: () => ({ sceneId: 'shahe-campus', position: [x, 0.73, z], rotationY: 0 }),
-    restoreSnapshot: vi.fn(),
-  });
+  vi.mocked(createWorld).mockResolvedValue(
+    createMockWorld({
+      setEnabled,
+      getSnapshot: () => ({ sceneId: 'shahe-campus', position: [x, 0.73, z], rotationY: 0 }),
+    }),
+  );
   const app = new GameApplication({ advanceTime });
   await app.initialize(document.createElement('div'));
   frame(100);
@@ -181,5 +183,55 @@ test('campus map blocks movement, interactions and clock without changing an exi
   app.setMapOpen(false);
   expect(app.getMode()).toBe('PAUSED');
   expect(setEnabled).toHaveBeenLastCalledWith(false);
+  app.dispose();
+});
+
+test('publishes nearby pet changes and pauses movement/clock during photo mode', async () => {
+  let frame: FrameRequestCallback = () => {};
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    frame = callback;
+    return 1;
+  });
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  let nearby: ReturnType<MockWorld['getNearbyPet']> = {
+    id: 'cat',
+    distance: 1.5,
+    position: [10, 0.02, 10],
+  };
+  const setEnabled = vi.fn();
+  const enterPhotoMode = vi.fn(() => true);
+  const exitPhotoMode = vi.fn();
+  const advanceTime = vi.fn();
+  vi.mocked(createWorld).mockResolvedValue(
+    createMockWorld({
+      setEnabled,
+      enterPhotoMode,
+      exitPhotoMode,
+      getNearbyPet: () => nearby,
+      getSnapshot: () => ({ sceneId: 'shahe-campus', position: [10, 0.73, 11], rotationY: 0 }),
+    }),
+  );
+  const app = new GameApplication({ advanceTime });
+  const onNearby = vi.fn();
+  app.onNearbyPetChanged(onNearby);
+  await app.initialize(document.createElement('div'));
+  expect(app.getNearbyPet()?.id).toBe('cat');
+  expect(onNearby).toHaveBeenCalledTimes(1);
+  expect(app.enterPhotoMode('dog')).toBe(false);
+  expect(app.enterPhotoMode('cat')).toBe(true);
+  expect(enterPhotoMode).toHaveBeenCalledWith('cat');
+  expect(app.getPhotoPetId()).toBe('cat');
+  expect(setEnabled).toHaveBeenLastCalledWith(false);
+  frame(100);
+  frame(200);
+  expect(advanceTime).not.toHaveBeenCalled();
+  app.exitPhotoMode();
+  expect(exitPhotoMode).toHaveBeenCalledOnce();
+  expect(app.getPhotoPetId()).toBeNull();
+  expect(setEnabled).toHaveBeenLastCalledWith(true);
+  nearby = null;
+  frame(300);
+  expect(app.getNearbyPet()).toBeNull();
+  expect(onNearby).toHaveBeenCalledTimes(2);
   app.dispose();
 });

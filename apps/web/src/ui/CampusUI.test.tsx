@@ -68,6 +68,18 @@ test('course panel opens, shows attendance and progress and closes', () => {
   expect(screen.queryByLabelText('课程面板')).toBeNull();
 });
 
+test('clicking 课程 again collapses the open course panel', () => {
+  const panel = vi.fn();
+  render(<CampusUI data={data} onAction={vi.fn()} onPanelChange={panel} />);
+  const toggleButton = screen.getByRole('button', { name: '课程' });
+  fireEvent.click(toggleButton);
+  expect(screen.getByLabelText('课程面板')).toBeTruthy();
+  expect(panel).toHaveBeenLastCalledWith(true);
+  fireEvent.click(toggleButton);
+  expect(screen.queryByLabelText('课程面板')).toBeNull();
+  expect(panel).toHaveBeenLastCalledWith(false);
+});
+
 test('HUD updates every resource and location from new props', () => {
   const view = render(<CampusUI data={data} onAction={vi.fn()} onPanelChange={vi.fn()} />);
   expect(screen.getByText(/教学实验综合楼/)).toBeTruthy();

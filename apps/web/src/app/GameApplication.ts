@@ -3,6 +3,10 @@ import { createWorld } from '../world/WorldRuntime';
 import { EventBus } from './EventBus';
 import { GameModeManager, type GameMode } from './GameModeManager';
 import type { WorldSnapshot } from '../world/WorldSnapshot';
+import type { NearbyPet, PetRuntimeState } from '../world/PetSystem';
+import type { PetVariantId } from '../world/PetCatalog';
+import type { PetId } from '../world/PetVisual';
+import type { DormScenePhase } from '../world/DormInterior';
 import { findInteractionLocation, type InteractionLocation } from './InteractionAreas';
 
 export type { GameMode } from './GameModeManager';
@@ -24,9 +28,21 @@ export class GameApplication {
       current: InteractionLocation | null;
     };
     'interaction.requested': InteractionLocation;
+    'pet.nearbyChanged': {
+      previous: NearbyPet | null;
+      current: NearbyPet | null;
+    };
   }>();
   private location: InteractionLocation | null = null;
   private locationListeners = new Set<() => void>();
+  private nearbyPet: NearbyPet | null = null;
+  private nearbyPetListeners = new Set<() => void>();
+  private photoPetId: PetId | null = null;
+  private photoListeners = new Set<() => void>();
+  private pendingFollowSync: {
+    petId: PetId | null;
+    options?: { reposition?: boolean; resetHome?: boolean };
+  } | null = null;
   readonly getInteractionLocation = () => this.location;
   readonly subscribeInteractionLocation = (listener: () => void) => {
     this.locationListeners.add(listener);
@@ -42,17 +58,51 @@ export class GameApplication {
   ) => this.events.on('interaction.locationChanged', listener);
   readonly onInteractionRequested = (listener: (location: InteractionLocation) => void) =>
     this.events.on('interaction.requested', listener);
+  readonly getNearbyPet = () => this.nearbyPet;
+  readonly subscribeNearbyPet = (listener: () => void) => {
+    this.nearbyPetListeners.add(listener);
+    return () => {
+      this.nearbyPetListeners.delete(listener);
+    };
+  };
+  readonly onNearbyPetChanged = (
+    listener: (event: { previous: NearbyPet | null; current: NearbyPet | null }) => void,
+  ) => this.events.on('pet.nearbyChanged', listener);
+  readonly getPhotoPetId = () => this.photoPetId;
+  readonly subscribePhotoPet = (listener: () => void) => {
+    this.photoListeners.add(listener);
+    return () => {
+      this.photoListeners.delete(listener);
+    };
+  };
   private updateLocation() {
     const snapshot = this.world?.getSnapshot();
     const next = snapshot ? findInteractionLocation(snapshot.position) : null;
-    if (next?.id === this.location?.id) return;
-    const previous = this.location;
-    this.location = next;
-    this.events.emit('interaction.locationChanged', { previous, current: next });
-    for (const listener of this.locationListeners) listener();
+    if (next?.id !== this.location?.id) {
+      const previous = this.location;
+      this.location = next;
+      this.events.emit('interaction.locationChanged', { previous, current: next });
+      for (const listener of this.locationListeners) listener();
+    }
+    const nextPet = this.world?.getNearbyPet?.() ?? null;
+    if (nextPet?.id !== this.nearbyPet?.id) {
+      const previous = this.nearbyPet;
+      this.nearbyPet = nextPet;
+      this.events.emit('pet.nearbyChanged', { previous, current: nextPet });
+      for (const listener of this.nearbyPetListeners) listener();
+    } else if (nextPet && this.nearbyPet) {
+      this.nearbyPet = nextPet;
+    }
   }
   requestInteraction() {
-    if (this.disposed || this.focusPaused || this.mapOpen || this.getMode() !== 'EXPLORING')
+    if (
+      this.disposed ||
+      this.focusPaused ||
+      this.mapOpen ||
+      this.dormRoomActive ||
+      this.photoPetId !== null ||
+      this.getMode() !== 'EXPLORING'
+    )
       return false;
     this.updateLocation();
     if (!this.location) return false;
@@ -69,6 +119,15 @@ export class GameApplication {
   private clock: GameplayClockPort | undefined;
   private focusPaused = document.visibilityState === 'hidden';
   private mapOpen = false;
+  private dormRoomActive = false;
+  private dormPhase: DormScenePhase = 'night-bed';
+  private dormExitListeners = new Set<(dormId: string) => void>();
+  readonly onDormExitRequested = (listener: (dormId: string) => void) => {
+    this.dormExitListeners.add(listener);
+    return () => {
+      this.dormExitListeners.delete(listener);
+    };
+  };
   setMapOpen(open: boolean) {
     if (this.disposed) return;
     this.mapOpen = open;
@@ -84,9 +143,19 @@ export class GameApplication {
     };
   };
   private syncWorldEnabled() {
-    const enabled = this.getMode() === 'EXPLORING' && !this.focusPaused && !this.mapOpen;
-    this.input.setEnabled(enabled);
-    this.world?.setEnabled(enabled);
+    const worldEnabled =
+      this.getMode() === 'EXPLORING' &&
+      !this.focusPaused &&
+      !this.mapOpen &&
+      !this.dormRoomActive &&
+      this.photoPetId === null;
+    const dormWalkEnabled =
+      this.dormRoomActive &&
+      this.dormPhase === 'morning-roam' &&
+      !this.focusPaused &&
+      !this.mapOpen;
+    this.input.setEnabled(worldEnabled || dormWalkEnabled);
+    this.world?.setEnabled(worldEnabled);
   }
   private pauseForFocusLoss = () => {
     if (this.disposed || this.focusPaused) return;
@@ -132,6 +201,8 @@ export class GameApplication {
       this.getMode() === 'EXPLORING' &&
       !this.focusPaused &&
       !this.mapOpen &&
+      !this.dormRoomActive &&
+      this.photoPetId === null &&
       document.visibilityState === 'visible'
     ) {
       if (this.previousTime !== undefined && now >= this.previousTime) {
@@ -151,12 +222,26 @@ export class GameApplication {
   }
   async initialize(container: HTMLElement) {
     try {
-      const world = await createWorld(container, () => this.input.direction());
+      const world = await createWorld(container, () => this.input.direction(), {
+        onDormExitDoor: (dormId) => {
+          for (const listener of [...this.dormExitListeners]) listener(dormId);
+        },
+      });
       if (this.disposed) {
         world.dispose();
         return;
       }
       this.world = world;
+      if (this.pendingFollowSync) {
+        const pending = this.pendingFollowSync;
+        this.pendingFollowSync = null;
+        world.setFollowingPet?.(pending.petId, pending.options);
+      }
+      if (this.pendingOutfit) {
+        const outfit = this.pendingOutfit;
+        this.pendingOutfit = null;
+        world.setPlayerOutfit?.(outfit.jacketHex, outfit.trimHex);
+      }
       this.updateLocation();
       this.syncWorldEnabled();
       this.frame = requestAnimationFrame(this.tick);
@@ -166,13 +251,16 @@ export class GameApplication {
     }
   }
   visit(id: string) {
+    if (this.photoPetId !== null) this.exitPhotoMode();
     this.syncWorldEnabled();
     this.world?.visit(id);
+    this.updateLocation();
   }
   setFirstPerson(value: boolean) {
     this.world?.setFirstPerson(value);
   }
   showOverview() {
+    if (this.photoPetId !== null) this.exitPhotoMode();
     this.syncWorldEnabled();
     this.world?.showOverview();
   }
@@ -181,13 +269,92 @@ export class GameApplication {
   }
   restoreWorldSnapshot(snapshot: WorldSnapshot): boolean {
     if (this.disposed || !this.world || this.getMode() !== 'LOADING') return false;
-    return this.world.restoreSnapshot(snapshot);
+    if (this.photoPetId !== null) this.exitPhotoMode();
+    const restored = this.world.restoreSnapshot(snapshot);
+    if (restored) this.updateLocation();
+    return restored;
+  }
+  syncFollowingPet(petId: PetId | null, options?: { reposition?: boolean; resetHome?: boolean }) {
+    if (this.disposed) return;
+    if (!this.world) {
+      this.pendingFollowSync = { petId, options };
+      return;
+    }
+    this.world.setFollowingPet?.(petId, options);
+    this.updateLocation();
+  }
+  playPetReaction(petId: PetId, pose: 'eat' | 'stroke' | 'head-bump' | 'high-five') {
+    if (this.disposed) return;
+    this.world?.playPetReaction?.(petId, pose);
+  }
+  getPetStates(): Record<PetId, PetRuntimeState> | null {
+    return this.world?.getPetStates?.() ?? null;
+  }
+  getPetVariants(): Record<PetId, PetVariantId> {
+    return this.world?.getPetVariants?.() ?? { cat: 'cat-ginger', dog: 'dog-shiba' };
+  }
+  enterDormRoom(dormId: string, phase: DormScenePhase = 'night-bed'): boolean {
+    if (this.disposed || !this.world?.enterDormRoom) return false;
+    if (this.photoPetId !== null) this.exitPhotoMode();
+    const entered = this.world.enterDormRoom(dormId, phase);
+    if (!entered) return false;
+    this.dormRoomActive = true;
+    this.dormPhase = phase;
+    this.previousTime = undefined;
+    this.syncWorldEnabled();
+    return true;
+  }
+  setDormPhase(phase: DormScenePhase) {
+    if (this.disposed || !this.dormRoomActive) return;
+    this.dormPhase = phase;
+    this.world?.setDormPhase?.(phase);
+    this.syncWorldEnabled();
+  }
+  exitDormRoom(dormId?: string) {
+    if (!this.dormRoomActive) return;
+    this.dormRoomActive = false;
+    this.dormPhase = 'night-bed';
+    this.world?.exitDormRoom?.(dormId);
+    this.previousTime = undefined;
+    this.updateLocation();
+    this.syncWorldEnabled();
+  }
+  enterPhotoMode(petId: PetId): boolean {
+    if (this.disposed || this.focusPaused || this.mapOpen || this.getMode() !== 'EXPLORING')
+      return false;
+    this.updateLocation();
+    if (this.nearbyPet?.id !== petId) return false;
+    const entered = this.world?.enterPhotoMode ? this.world.enterPhotoMode(petId) : true;
+    if (!entered) return false;
+    this.photoPetId = petId;
+    this.previousTime = undefined;
+    this.syncWorldEnabled();
+    for (const listener of [...this.photoListeners]) listener();
+    return true;
+  }
+  exitPhotoMode() {
+    if (this.photoPetId === null) return;
+    this.photoPetId = null;
+    this.world?.exitPhotoMode?.();
+    this.previousTime = undefined;
+    this.syncWorldEnabled();
+    for (const listener of [...this.photoListeners]) listener();
+  }
+  private pendingOutfit: { jacketHex: string; trimHex?: string } | null = null;
+  setPlayerOutfit(jacketHex: string, trimHex?: string) {
+    if (this.disposed) return;
+    if (this.world?.setPlayerOutfit) {
+      this.world.setPlayerOutfit(jacketHex, trimHex);
+    } else {
+      this.pendingOutfit = { jacketHex, ...(trimHex ? { trimHex } : {}) };
+    }
   }
   setMode(mode: GameMode): boolean {
     if (this.disposed) return false;
     const previousMode = this.getMode();
     if (previousMode === mode) return true;
     if (!this.modes.transition(mode)) return false;
+    if (mode !== 'EXPLORING' && this.photoPetId !== null) this.exitPhotoMode();
     this.events.emit('game.modeChanged', { previousMode, mode });
     return true;
   }
@@ -199,8 +366,14 @@ export class GameApplication {
     if (this.frame !== undefined) cancelAnimationFrame(this.frame);
     this.previousTime = undefined;
     this.clock = undefined;
+    this.photoPetId = null;
+    this.dormRoomActive = false;
+    this.pendingFollowSync = null;
     this.events.dispose();
     this.locationListeners.clear();
+    this.nearbyPetListeners.clear();
+    this.photoListeners.clear();
+    this.dormExitListeners.clear();
     this.focusPauseListeners.clear();
     this.modes.dispose();
     this.input.dispose();

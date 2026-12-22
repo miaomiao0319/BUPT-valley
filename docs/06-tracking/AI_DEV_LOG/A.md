@@ -133,3 +133,21 @@ A 的 GameApplication 增加注入式时钟协调，测试探索、小游戏、�
 # PR 复审问题修复
 
 修复检查点回执丢失核对、小游戏全局恢复焦点及地图模态输入；加入原请求成功/其他会话写入、玩家手动暂停和地图输入/时钟等回归。Web 141 项、B 业务 35 项、类型、lint、格式、构建及共享文档检查通过；独立浏览器检查地图打开/关闭。签到提前十分钟仍待 B 确认，小游戏改动待 D 复审。
+
+## A-P0-08 / A-P0-11 · 正式游戏集成
+
+基于 A-cyc 48c682e 对接 B 日终与课堂、C 本地多档和 D 正式界面。修复睡觉确认后日终事件重复写入及界面短暂可重复操作的问题。正式入口默认隐藏练习。补充启动恢复和七日结算测试，调整挑战回归使用正式邀请与结果。前端 172、服务端 16、业务 115 通过，前后端类型检查和构建通过。Chrome 新建、菜单手动保存、刷新继续、切换与删除测试档通过。未接云账号 UI、未制作宠物模型，需求见 A 交接。依据用户第 5 项任务，未关联独立 Issue。
+
+## 2026-12-21 · B-P1-06 宠物世界逻辑、联调桥接与多视角 3D 预览
+
+- 实现 `PetVisual.ts`、`PetSystem.ts`、`PetCatalog.ts`、`PetBridge.tsx` 及 `pet-preview.html` / `pet-preview.tsx`，完成猫狗出生点与真实距离判定、建筑避障与防卡死、切图/读档/跨日/睡觉跟随同步、双主体合照相机及遮挡处理，以及可注入 D 宠物界面的联调桥接。
+- 制作 4 种猫（胖橘、三花、奶牛、布偶）与 4 种狗（赤柴、柯基、金毛、哈士奇）共 8 种可替换 `PetVisual` 模型及五视角预览页（`/src/world/pet-preview.html`），暂未替换主场景默认占位模型，待用户多视角审核选定后正式接入。
+- 实测：`npm run format:check`、`npm run typecheck`、`npm run lint`、`npm test`（Web 24 文件 182 项、Server 16 项）及 `npm run build`（保留既有大包警告）全部通过。未执行 commit/push，真实浏览器目视验收待用户打开预览页挑选。
+
+## 2026-12-21 · B-P1-06 精细切角体素宠物模型迭代与默认接入
+
+- 根据用户反馈将过度的圆球/多段骨骼尾巴版本回调并重构为与主角 `createCampusWalker` 一致的精细切角体素风格（`PetModelBuilder.ts` + `PetCatalog.ts`），保留 1 格切角轮廓、虹膜高光像素眼、猫咪胡须、小狗粉舌、专属配饰及单关节阶梯体素尾巴自然摆动。
+- 用户确认保留全部 8 种猫狗款式（`cat-ginger`、`cat-calico`、`cat-tuxedo`、`cat-ragdoll`、`dog-shiba`、`dog-corgi`、`dog-retriever`、`dog-husky`），并要求在 PR 与交接文档中提醒涉及宠物接口的成员（B、D）共同设计不同品种的使用方式（外观切换、好感解锁、多宠共存或轮换及存档字段）。
+- `WorldRuntime.ts` 已将默认 `petVisualFactory` 切换为 `createCatalogPetVisual`（默认 `cat-ginger` / `dog-shiba`，保留可注入扩展点）。
+- 新增 `apps/web/src/world/PetProps.ts`（猫鱼纹食盆、狗骨头纹食盆、漂浮像素爱心特效），在 `TeachingLot.ts` 为 `createCampusWalker` 增加腰部与手臂同步互动动作（喂食、抚摸、蹭头、击掌、合照挥手），并接入 `WorldRuntime.ts` 与 `pet-preview.tsx`；补充 `PetCatalog.test.ts` 道具与角色同步动作单元测试。
+- 实测：`npm run format:check`、`npm run typecheck`、`npm run lint`、`npm test`（Web 24 文件 183 项、Server 16 项）及 `npm run build`（保留既有大包警告）全部通过；未执行 commit/push。
