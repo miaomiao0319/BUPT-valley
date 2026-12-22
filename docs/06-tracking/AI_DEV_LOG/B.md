@@ -112,3 +112,10 @@ Issue/PR：B-P0-03，PR #6（feat/B-P0-03-clock）。
 - C 复现旧客户端跨天后宠物日状态残留，B 转交评审意见。ChatGPT 协助实现版本校验、旧档副本迁移和回归测试。
 - 修改 gameplay/p0 下的 model、gameplay、snapshot、pets、相关测试与说明。验证范围为业务层，真实本地和云存档联调待 C 复验。
 - 修复宠物测试中 structuredClone 的 ESLint no-undef，改用 JSON 存档往返复制。提交脚本已执行 node --test（gameplay 独立测试）、npm run format:check、lint、typecheck、test、build 及共享文档检查，均通过。
+
+## 2026-12-22 · B-P1-01 至 10
+
+- B 提供仓库快照、审核清单与开题报告，要求补全 V1 业务规则。ChatGPT 协助对照需求，生成 gameplay/p0 领域逻辑、存档校验、回归测试和交接说明。未读取在线 Issue，未代替团队确认数值。
+- 在上传副本 Node 24 执行 node --test apps/web/src/gameplay/*/*.node-test.mjs，127/127。npm run format:check、lint、typecheck、test（Web 199、服务端 16）、build 均通过。构建有大分块提示。另用 C 的 createPlaytestCloudValidator 验证合法 v3 和重复事件记录，分别通过与拒绝。
+- 初测发现六天全事件仍可能不够 60 经验，将最低奖励从 4 调至 5 后通过 32 个种子、全胜与普通失败共 64 个学期。另在独立浏览器试玩页自动执行七天到课、事件、补签卡兑换、模拟挑战结算及新学期。未做真人体验评价。
+- B 业务版本 v3 与既有 P0 分开。未改共享契约、UI、世界或后端。未完成真实四游戏、3D、本地/云端往返联调。分支建议 feat/B-P1-rules，PR 编号待创建。

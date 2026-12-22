@@ -7,8 +7,8 @@ export type DeepReadonly<T> = T extends object
   ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
   : T;
 
-export type GameId = '2048' | 'runner';
-export type CourseId = 'math' | 'pe';
+export type GameId = '2048' | 'runner' | 'snake' | 'word-whack';
+export type CourseId = 'math' | 'pe' | 'computer' | 'english';
 export type CourseSession = {
   sessionId: string;
   courseId: CourseId;
@@ -110,7 +110,8 @@ export type SemesterResult = {
   jobs: number;
 };
 export type State = {
-  modelVersion: 2;
+  modelVersion: 2 | 3;
+  campus?: import('./campus.js').Campus;
   profile: {
     playerId: string;
     nickname: string;
@@ -164,7 +165,8 @@ export type NewGameConfig = {
   timetable?: Timetable;
   seed?: number;
 };
-export const gameIdFor = (id: CourseId): GameId => (id === 'math' ? '2048' : 'runner');
+export const gameIdFor = (id: CourseId): GameId =>
+  (({ math: '2048', pe: 'runner', computer: 'snake', english: 'word-whack' }) as const)[id];
 
 export function deepFreeze<T>(value: T): DeepReadonly<T> {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {

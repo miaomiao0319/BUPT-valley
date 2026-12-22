@@ -18,7 +18,8 @@ export const isInt = (v: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): v is 
   typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max;
 export const isObject = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype;
-export const isCourseId = (v: unknown): v is CourseId => v === 'math' || v === 'pe';
+export const isCourseId = (v: unknown): v is CourseId =>
+  v === 'math' || v === 'pe' || v === 'computer' || v === 'english';
 
 export function defaultTimetable(): Timetable {
   return {
@@ -71,7 +72,7 @@ export function validateTimetable(value: unknown): Result<Timetable> {
   if (!isObject(value) || !Array.isArray(value.names) || !Array.isArray(value.sessions)) {
     return fail('INVALID_TIMETABLE');
   }
-  if (value.names.length < 1 || value.names.length > 2 || value.sessions.length > 14) {
+  if (value.names.length < 1 || value.names.length > 4 || value.sessions.length > 14) {
     return fail('INVALID_TIMETABLE');
   }
   const names: Timetable['names'] = [];
