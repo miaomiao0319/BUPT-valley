@@ -1,4 +1,12 @@
 import {
+  endPetDay,
+  initialPets,
+  interact,
+  type PetAction,
+  type PetContext,
+  type PetId,
+} from './pets.js';
+import {
   advanceClock,
   createInitialClock,
   isLateReturnWindow,
@@ -35,6 +43,7 @@ import { makeSemesterResult, rewardFor, sameResult, validMiniGameResult } from '
 import { createMemoryStore, type Listener, type StoreFactory } from './store.js';
 import {
   checkInEnd,
+  checkInStart,
   defaultTimetable,
   isText,
   planCourses,
@@ -90,6 +99,7 @@ function recordTransitions(
   events: GameplayEvent[],
 ) {
   for (const t of transitions) {
+    endPetDay(state.pets, events);
     events.push({ type: 'game.dayEnded', semesterId: state.semester.semesterId, day: t.dayEnded });
     if (t.dayStarted !== null) {
       state.days.push(dayRecord(t.dayStarted));
@@ -117,7 +127,7 @@ function createState(config: NewGameConfig, id: () => string): Result<State> {
     if (!isText(playerId) || !isText(semesterId) || playerId === semesterId)
       return fail('INVALID_ID');
     return ok({
-      modelVersion: 1,
+      modelVersion: 2,
       profile: {
         playerId,
         nickname: nickname.trim(),
@@ -139,7 +149,7 @@ function createState(config: NewGameConfig, id: () => string): Result<State> {
       courses: planCourses(table.data, seed, 1),
       days: [dayRecord(1)],
       inventory: { outfitIds: ['default'] },
-      pets: { catAffinity: 0 },
+      pets: initialPets(),
       achievements: { badges: [] },
       random: createRandomState(seed),
     });
@@ -279,7 +289,7 @@ export function createGameplay(config: NewGameConfig = {}, options: Options = {}
     if (
       record.attendance !== 'pending' ||
       session.day !== state.clock.day ||
-      state.clock.minuteOfDay < session.startMinute ||
+      state.clock.minuteOfDay < checkInStart(session) ||
       state.clock.minuteOfDay >= checkInEnd(session, state.rules)
     ) {
       return fail('ATTENDANCE_CLOSED');
@@ -490,6 +500,23 @@ export function createGameplay(config: NewGameConfig = {}, options: Options = {}
     return ok(tx.data);
   }
 
+  function petAction(action: PetAction, id: PetId, context: PetContext) {
+    const check = active();
+    if (!check.ok) return check;
+    const state = check.data;
+    const events: GameplayEvent[] = [];
+    const result = interact(state, action, id, context, events);
+    if (!result.ok) return result;
+    if (
+      action !== 'special' &&
+      !(action === 'stroke' && state.pets.stroked[id] === reader.getState().pets.stroked[id]) &&
+      !(action === 'follow' && events.length === 0) &&
+      !(action === 'photo' && reader.getState().pets.photoBadge[id])
+    )
+      publish(state, events);
+    return result;
+  }
+
   function enterLocation(context: InteractionContext) {
     const check = active();
     if (!check.ok) return check;
@@ -610,6 +637,7 @@ export function createGameplay(config: NewGameConfig = {}, options: Options = {}
         };
       },
       commands: Object.freeze({
+        petAction,
         editTimetable,
         checkIn,
         skipChallenge,

@@ -1,4 +1,5 @@
 /** Internal P0 model. The shared TypeBox contract remains A/B/C/D's integration task. */
+import type { PetId, PetState } from './pets.js';
 import type { ResourceState } from '../resources/resourceSystem.js';
 import type { RandomGeneratorState } from '../random/RandomGenerator.js';
 
@@ -109,7 +110,7 @@ export type SemesterResult = {
   jobs: number;
 };
 export type State = {
-  modelVersion: 1;
+  modelVersion: 2;
   profile: {
     playerId: string;
     nickname: string;
@@ -136,7 +137,7 @@ export type State = {
   };
   days: DayRecord[];
   inventory: { outfitIds: string[] };
-  pets: { catAffinity: number };
+  pets: PetState;
   achievements: { badges: { semesterId: string; badgeId: string }[] };
   random: RandomGeneratorState;
 };
@@ -149,6 +150,7 @@ export const fail = (code: string): Result<never> => ({ ok: false, error: { code
 /** Only App supplies trusted current world context, not a UI-provided location. */
 export type InteractionContext = { locationId: string };
 export type GameplayEvent =
+  | { type: 'pet.followChanged'; petId: PetId; following: boolean }
   | { type: 'game.dayEnded' | 'game.dayStarted'; semesterId: string; day: number }
   | { type: 'course.offered'; courseSessionId: string }
   | { type: 'course.started'; challenge: ChallengeConfig }

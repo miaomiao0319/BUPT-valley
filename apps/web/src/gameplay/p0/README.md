@@ -53,7 +53,7 @@ const created = createGameplay({}, {
 
 ### 存档恢复
 
-- `getSnapshot` 返回独立纯数据；状态包括 modelVersion 1、实际课表、预选记录、PRNG seed/state、fractionalMinute、奖励记录、档案。
+- `getSnapshot` 返回独立纯数据；状态包括 modelVersion 2（读取 v1 后在副本上升级）、实际课表、预选记录、PRNG seed/state、fractionalMinute、奖励记录、档案。
 - `validateSnapshot(input)` 无副作用；检查数据类型、课表顺序、引用、资源、时间、挑战状态、知识重算、奖励收据、PRNG 轨迹、学期结果及奖章。不是防用户篡改的安全认证。
 - A/C 先读取、校验、准备世界场景和落点、取得独占权，确定没有另一标签页正在挑战，再调用 `restoreSnapshot(snapshot, true)`。其中 true 是 App 已取得权限的声明，不是 B 自己完成了标签锁；中途失败不得替换原会话。
 - `in-progress` -> `interrupted`，已签到知识/资源保留，旧结果拒绝。未启动 offer -> skipped。恢复过程不重放 reward/事件。App 对上述中断转换发起安全自动保存。
@@ -68,7 +68,7 @@ const created = createGameplay({}, {
 
 ## B 本次自行确定的首版参数（供 A/C/D 通知及试玩）
 
-- 1 虚拟分钟/现实秒，签到窗口 60 虚拟分钟并截断至课程结束（默认约60现实秒）；P0 每天09:00数学、15:00体育，各60分钟，位置 teaching/activity。默认地点 dorm=north-dorm-a、cafeteria=flavor、activity=activity。配置可覆盖，正式地图 ID 由 A 映射。
+- 1 虚拟分钟/现实秒；签到从课前 10 分钟开放，结束时间按配置截断至课程结束。领域默认开课后 60 分钟关闭；当前集成试玩的新游戏配置为开课后 11 分钟关闭，即 09:00 的课程在 08:50 至 09:10（含）可签到。已有存档保留其保存的窗口配置。P0 每天 09:00 数学、15:00 体育，各 60 分钟，位置 teaching/activity。默认地点 dorm=north-dorm-a、cafeteria=flavor、activity=activity。配置可覆盖，正式地图 ID 由 A 映射。
 - 首次开局或新学期开始、尚未行动时可编辑课表；进入游戏进度后锁定，避免刷新/编辑刷挑战。1～2 节/日，仅 P0 开放科目，默认14节/3次，缺少挑战则优先补足，不可达给警告。
 - 2048 目标2048，无时限；跑酷45秒；固定难度1，scoreRulesVersion=1；先不增加难度档和 P1 随机签到。
 - 饱腹0不额外增加未定惩罚；兼职、活动每日各一次；新学期恢复体力、其他个人资源继承。精确保存 fractionalMinute。未实现 P1/P2。

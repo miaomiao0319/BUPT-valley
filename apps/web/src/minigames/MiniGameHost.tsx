@@ -5,9 +5,11 @@ import { MiniGameManager } from './MiniGameManager';
 export function MiniGameHost({
   manager,
   onActivityChange,
+  focusManagedExternally = false,
 }: {
   manager: MiniGameManager;
   onActivityChange?: (activity: GameActivity) => void;
+  focusManagedExternally?: boolean;
 }) {
   useSyncExternalStore(manager.subscribe, manager.getRevision);
   const state = manager.getState();
@@ -22,6 +24,7 @@ export function MiniGameHost({
       kind={challenge.gameId}
       options={challenge.options}
       externalPaused={state === 'paused'}
+      focusManagedExternally={focusManagedExternally}
       challengeId={challenge.challengeId}
       registerRuntime={manager.registerRuntime}
       onActivityChange={onActivityChange}

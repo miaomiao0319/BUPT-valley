@@ -132,6 +132,18 @@ test('check-in rejects wrong location, early or late time, and duplicate does no
   roundtrip(g);
 });
 
+test('playtest attendance window includes 08:50 through 09:10 and saves early attendance', () => {
+  for (const minute of [529, 530, 539, 540, 550, 551]) {
+    const g = newGame({ rules: { checkInWindowMinutes: 11 } });
+    goTo(g, 1, minute);
+    const result = g.commands.checkIn('d1-math', ctx('teaching'));
+    if (minute >= 530 && minute <= 550) {
+      take(result);
+      roundtrip(g);
+    } else error(result, 'ATTENDANCE_CLOSED');
+  }
+});
+
 test('ordinary missed course never re-rolls challenge', () => {
   const g = newGame();
   const selected = state(g).courses.records.find((r) => r.selected);
@@ -359,7 +371,7 @@ test('corrupt schema, resource, duplicate sessions, challenge reward and bad his
   const g = newGame();
   const c = firstChallenge(g); confirmed(g, c); take(g.commands.settleMiniGame(result(c)));
   for (const corrupt of [
-    (s) => { s.modelVersion = 2; },
+    (s) => { s.modelVersion = 3; },
     (s) => { s.resources.coins = -1; },
     (s) => { s.clock.fractionalMinute = 1; },
     (s) => { s.courses.records[0].sessionId = 'fake'; },

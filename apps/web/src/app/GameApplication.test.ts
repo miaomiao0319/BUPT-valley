@@ -1,11 +1,46 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { GameApplication } from './GameApplication';
 import { createWorld } from '../world/WorldRuntime';
+import { sites, toWorld } from '../world/CampusLayout';
 
 vi.mock('../world/WorldRuntime', () => ({ createWorld: vi.fn() }));
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+test('publishes entrance and exit and rejects interaction outside the area', async () => {
+  let frame: FrameRequestCallback = () => {};
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    frame = callback;
+    return 1;
+  });
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  const [x, z] = toWorld(...sites.find((site) => site.id === 'teaching')!.approach);
+  let position: [number, number, number] = [x, 0.73, z];
+  vi.mocked(createWorld).mockResolvedValue({
+    dispose: vi.fn(),
+    setEnabled: vi.fn(),
+    setFirstPerson: vi.fn(),
+    visit: vi.fn(),
+    showOverview: vi.fn(),
+    getSnapshot: () => ({ sceneId: 'shahe-campus', position, rotationY: 0 }),
+    restoreSnapshot: vi.fn(),
+  });
+  const app = new GameApplication();
+  const changed = vi.fn();
+  const requested = vi.fn();
+  app.onInteractionLocationChanged(changed);
+  app.onInteractionRequested(requested);
+  await app.initialize(document.createElement('div'));
+  expect(app.getInteractionLocation()?.id).toBe('teaching');
+  expect(app.requestInteraction()).toBe(true);
+  expect(requested).toHaveBeenCalledTimes(1);
+  position = [0, 0.73, 0];
+  frame(100);
+  expect(app.getInteractionLocation()).toBeNull();
+  expect(app.requestInteraction()).toBe(false);
+  expect(changed).toHaveBeenCalledTimes(2);
+  app.dispose();
 });
 test('disposes a world that finishes initialization after application disposal', async () => {
   let finish!: (world: Awaited<ReturnType<typeof createWorld>>) => void;
@@ -20,6 +55,7 @@ test('disposes a world that finishes initialization after application disposal',
   app.dispose();
   finish({
     dispose,
+    setFirstPerson: vi.fn(),
     setEnabled: vi.fn(),
     visit: vi.fn(),
     showOverview: vi.fn(),
@@ -28,6 +64,27 @@ test('disposes a world that finishes initialization after application disposal',
   });
   await pending;
   expect(dispose).toHaveBeenCalledOnce();
+});
+
+test('focus loss pauses input without changing the active mode and requires explicit focused resume', () => {
+  const app = new GameApplication();
+  const listener = vi.fn();
+  const unsubscribe = app.subscribeFocusPause(listener);
+  expect(app.setMode('MINIGAME')).toBe(true);
+  window.dispatchEvent(new Event('blur'));
+  window.dispatchEvent(new Event('blur'));
+  expect(app.isFocusPaused()).toBe(true);
+  expect(app.getMode()).toBe('MINIGAME');
+  expect(listener).toHaveBeenCalledTimes(1);
+  vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+  expect(app.resumeAfterFocusLoss()).toBe(false);
+  vi.mocked(document.hasFocus).mockReturnValue(true);
+  expect(app.resumeAfterFocusLoss()).toBe(true);
+  expect(app.isFocusPaused()).toBe(false);
+  expect(app.getMode()).toBe('MINIGAME');
+  expect(listener).toHaveBeenCalledTimes(2);
+  unsubscribe();
+  app.dispose();
 });
 
 test('advances injected gameplay only during visible exploration and resets the baseline', async () => {
@@ -47,6 +104,7 @@ test('advances injected gameplay only during visible exploration and resets the 
   const setEnabled = vi.fn();
   vi.mocked(createWorld).mockResolvedValue({
     dispose: vi.fn(),
+    setFirstPerson: vi.fn(),
     setEnabled,
     visit: vi.fn(),
     showOverview: vi.fn(),
@@ -70,6 +128,10 @@ test('advances injected gameplay only during visible exploration and resets the 
   visible = true;
   document.dispatchEvent(new Event('visibilitychange'));
   step(9000);
+  expect(advanceTime).toHaveBeenCalledTimes(2);
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  expect(app.resumeAfterFocusLoss()).toBe(true);
+  step(9000);
   step(9030);
   expect(advanceTime).toHaveBeenCalledTimes(3);
   expect(advanceTime).toHaveBeenLastCalledWith(30);
@@ -78,4 +140,46 @@ test('advances injected gameplay only during visible exploration and resets the 
   step(9050);
   expect(advanceTime).toHaveBeenCalledTimes(3);
   expect(cancel).toHaveBeenCalled();
+});
+
+test('campus map blocks movement, interactions and clock without changing an existing pause', async () => {
+  let frame: FrameRequestCallback = () => {};
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    frame = callback;
+    return 1;
+  });
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  const [x, z] = toWorld(...sites.find((site) => site.id === 'teaching')!.approach);
+  const setEnabled = vi.fn();
+  const advanceTime = vi.fn();
+  vi.mocked(createWorld).mockResolvedValue({
+    dispose: vi.fn(),
+    setEnabled,
+    setFirstPerson: vi.fn(),
+    visit: vi.fn(),
+    showOverview: vi.fn(),
+    getSnapshot: () => ({ sceneId: 'shahe-campus', position: [x, 0.73, z], rotationY: 0 }),
+    restoreSnapshot: vi.fn(),
+  });
+  const app = new GameApplication({ advanceTime });
+  await app.initialize(document.createElement('div'));
+  frame(100);
+  frame(120);
+  app.setMapOpen(true);
+  expect(setEnabled).toHaveBeenLastCalledWith(false);
+  expect(app.requestInteraction()).toBe(false);
+  frame(5000);
+  expect(advanceTime).toHaveBeenCalledTimes(1);
+  app.setMapOpen(false);
+  expect(setEnabled).toHaveBeenLastCalledWith(true);
+  frame(9000);
+  frame(9030);
+  expect(advanceTime).toHaveBeenLastCalledWith(30);
+  expect(app.requestInteraction()).toBe(true);
+  app.setMode('PAUSED');
+  app.setMapOpen(true);
+  app.setMapOpen(false);
+  expect(app.getMode()).toBe('PAUSED');
+  expect(setEnabled).toHaveBeenLastCalledWith(false);
+  app.dispose();
 });

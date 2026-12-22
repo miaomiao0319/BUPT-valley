@@ -15,6 +15,78 @@ body:has(.campus-shell) {
   position: absolute;
   inset: 0;
 }
+.prototype-interaction {
+  position: absolute;
+  z-index: 4;
+  right: 20px;
+  bottom: 70px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  background: #253d3a;
+  color: #f7f0df;
+  border: 1px solid #a6a18a;
+}
+.prototype-interaction span {
+  font-size: 12px;
+}
+.prototype-interaction button {
+  cursor: pointer;
+  padding: 7px 10px;
+}
+.prototype-interaction kbd {
+  font-weight: bold;
+}
+
+.campus-map-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: #101f1bd9;
+  padding: 20px;
+}
+.campus-map-card {
+  background: #f4f4e9;
+  color: #243f3b;
+  padding: 18px;
+  max-width: min(1100px, 95vw);
+  max-height: 95vh;
+  overflow: auto;
+}
+.campus-map-card svg {
+  display: block;
+  width: min(1000px, 85vw);
+  max-height: 75vh;
+  background: #dfead3;
+  border: 1px solid #c6d4c0;
+}
+.campus-map-label {
+  font-size: 21px;
+  font-weight: 600;
+  fill: #253d3a;
+  paint-order: stroke;
+  stroke: #eff4e8;
+  stroke-width: 5px;
+  stroke-linejoin: round;
+}
+.campus-map-marker {
+  filter: drop-shadow(0 3px 3px #243f3b66);
+}
+.campus-map-legend {
+  font-size: 13px;
+  color: #52695c;
+}
+.campus-map-legend span {
+  color: #cb6246;
+  margin-right: 6px;
+}
+.campus-map-card button {
+  float: right;
+  padding: 8px;
+}
 
 .campus-header,
 .campus-controls,
@@ -150,6 +222,26 @@ body:has(.campus-shell) {
   color: #30473a;
   background: #f8faf0;
   border-radius: 12px;
+}
+
+.focus-pause-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: #10221de8;
+}
+.focus-pause-card {
+  padding: 28px 36px;
+  text-align: center;
+  color: #30473a;
+  background: #f8faf0;
+  border-radius: 12px;
+}
+.focus-pause-card button {
+  padding: 9px 24px;
+  cursor: pointer;
 }
 
 @media (max-width: 680px) {

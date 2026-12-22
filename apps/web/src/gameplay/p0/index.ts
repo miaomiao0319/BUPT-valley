@@ -12,5 +12,7 @@ export type {
   RewardResult,
   SemesterResult,
 } from './model.js';
-export { defaultTimetable, validateTimetable } from './timetable.js';
+export { checkInStart, checkInEnd, defaultTimetable, validateTimetable } from './timetable.js';
 export { validateSnapshot, prepareRecovery } from './snapshot.js';
+export { PET_RULES, petInfo } from './pets.js';
+export type { PetAction, PetContext, PetId, PetState } from './pets.js';

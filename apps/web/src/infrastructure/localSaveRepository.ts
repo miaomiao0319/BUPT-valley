@@ -4,6 +4,7 @@ import Dexie, { type EntityTable } from 'dexie';
 export interface LocalSaveData {
   schemaVersion: number;
   contentVersion: string;
+  appWriteId?: string;
   world: { sceneId: string; position: [number, number, number]; rotationY: number };
   game: {
     clock: { day: number; minuteOfDay: number };
@@ -78,6 +79,14 @@ function isJson(value: unknown, ancestors = new Set<object>()): boolean {
 
 export function validateLocalSaveData(value: unknown): Result<LocalSaveData> {
   if (!isObject(value) || !isRevision(value.schemaVersion)) return fail('INVALID_SAVE_DATA');
+  if (
+    'appWriteId' in value &&
+    (typeof value.appWriteId !== 'string' ||
+      !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(
+        value.appWriteId,
+      ))
+  )
+    return fail('INVALID_SAVE_DATA');
   if (value.schemaVersion !== schemaVersion) return fail('UNSUPPORTED_SAVE_VERSION');
   if (!isText(value.contentVersion) || !isObject(value.world) || !isObject(value.game)) {
     return fail('INVALID_SAVE_DATA');
@@ -134,11 +143,13 @@ export function createLocalSaveRepository(
     saves: EntityTable<StoredSave, 'saveId'>;
     saveBackups: Dexie.Table<StoredSave, [string, number]>;
     deletedIds: EntityTable<{ saveId: string }, 'saveId'>;
+    legacyMappings: EntityTable<{ sourceId: string; saveId: string }, 'sourceId'>;
   };
 
   db.version(1).stores({ saves: 'saveId', deletedIds: 'saveId' });
 
   db.version(2).stores({ saveBackups: '[saveId+localRevision]' });
+  db.version(3).stores({ legacyMappings: 'sourceId' });
 
   function readSnapshot(data: unknown): Result<LocalSaveData> {
     if (!isObject(data) || typeof data.schemaVersion !== 'number') {
@@ -219,6 +230,29 @@ export function createLocalSaveRepository(
       });
     },
 
+    // Explicit import of the old fixed-ID guest slot. The mapping and new slot
+    // commit together, so retries never create another copy or overwrite progress.
+    copyLegacyPlaytest(request: {
+      name: string;
+      data: LocalSaveData;
+    }): Promise<Result<{ saveId: string; created: boolean }>> {
+      return storageOperation<{ saveId: string; created: boolean }>(async () =>
+        db.transaction('rw', db.saves, db.deletedIds, db.legacyMappings, async () => {
+          const sourceId = 'integration-playtest';
+          const mapping = await db.legacyMappings.get(sourceId);
+          if (mapping) {
+            if (!(await db.saves.get(mapping.saveId))) return fail('SAVE_NOT_FOUND');
+            return ok({ saveId: mapping.saveId, created: false });
+          }
+          const saveId = crypto.randomUUID();
+          const result = await repository.save({ ...request, saveId, expectedRevision: null });
+          if (!result.ok) return result;
+          await db.legacyMappings.add({ sourceId, saveId });
+          return ok({ saveId, created: true });
+        }),
+      );
+    },
+
     listMigrationBackups(): Promise<Result<{ saveId: string; revision: number }[]>> {
       return storageOperation(async () =>
         db.transaction('r', db.saveBackups, db.deletedIds, async () => {
@@ -273,13 +307,11 @@ export function createLocalSaveRepository(
         return db.transaction('rw', db.saves, db.saveBackups, async () => {
           const record = await db.saves.get(saveId);
           if (!record) return fail('SAVE_NOT_FOUND');
+          if (!isRevision(record.localRevision)) return fail('INVALID_SAVE_DATA');
           const checked = readSnapshot(record.data);
           if (!checked.ok) return checked;
           if (record.data.schemaVersion === checked.data.schemaVersion) return ok(toRecord(record));
-          if (
-            !isRevision(record.localRevision) ||
-            record.localRevision === Number.MAX_SAFE_INTEGER
-          ) {
+          if (record.localRevision === Number.MAX_SAFE_INTEGER) {
             return fail('INTERNAL_ERROR');
           }
 
@@ -301,6 +333,7 @@ export function createLocalSaveRepository(
         const records = await db.saves.toArray();
         const summaries = [];
         for (const record of records) {
+          if (!isRevision(record.localRevision)) continue;
           const data = readSnapshot(record.data);
           // Keep unreadable records intact; a direct load still reports their error.
           if (!data.ok) continue;

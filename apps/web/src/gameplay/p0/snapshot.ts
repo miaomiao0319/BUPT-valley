@@ -1,3 +1,4 @@
+import { readPets } from './pets.js';
 import { restoreRandomState, nextUint32 } from '../random/RandomGenerator.js';
 import { validateResourceState } from '../resources/resourceSystem.js';
 import { clone, fail, ok, type State, type Result, type Snapshot } from './model.js';
@@ -9,6 +10,7 @@ import {
 } from './settlement.js';
 import {
   checkInEnd,
+  checkInStart,
   isCourseId,
   isInt,
   isObject,
@@ -96,7 +98,11 @@ function validSummary(v: unknown): boolean {
  */
 export function validateSnapshot(input: unknown): Result<State> {
   try {
-    if (!jsonData(input) || !isObject(input) || input.modelVersion !== 1)
+    if (
+      !jsonData(input) ||
+      !isObject(input) ||
+      (input.modelVersion !== 1 && input.modelVersion !== 2)
+    )
       return fail('INVALID_SNAPSHOT');
     const {
       profile,
@@ -184,7 +190,7 @@ export function validateSnapshot(input: unknown): Result<State> {
         session.day > clock.day ||
         (session.day === clock.day &&
           semester.status !== 'completed' &&
-          clock.minuteOfDay < session.startMinute);
+          clock.minuteOfDay < checkInStart(session));
       if (r.attendance === 'pending' || r.attendance === 'absent') {
         if (
           (r.attendance === 'pending' && expired) ||
@@ -310,7 +316,11 @@ export function validateSnapshot(input: unknown): Result<State> {
       )
         return fail('INVALID_DAY_RECORD');
     }
+    const petState = readPets(pets, semester.status === 'completed', input.modelVersion === 1);
+    if (!petState) return fail('INVALID_PET_STATE');
     const candidate = clone(input) as unknown as State;
+    candidate.modelVersion = 2;
+    candidate.pets = petState;
     const history = candidate.semester.history;
     const seen = new Set([candidate.semester.semesterId]);
     for (const [i, entry] of history.entries()) {
