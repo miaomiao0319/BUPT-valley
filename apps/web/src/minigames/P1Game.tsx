@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { GameRuntime, Result } from './Game';
 import { createSnake, gridSize, type SnakeDirection } from './snake';
 import { categoryLabels, createWordWhack, roundMs, type WordCategory } from './wordWhack';
 import './p1-preview.css';
@@ -14,10 +15,16 @@ export function P1Game({
   kind,
   seed,
   category,
+  externalPaused = false,
+  registerRuntime,
+  finish,
 }: {
   kind: 'snake' | 'word-whack';
   seed: number;
   category?: WordCategory;
+  externalPaused?: boolean;
+  registerRuntime?: (runtime: GameRuntime) => () => void;
+  finish?: (result: Result) => void;
 }) {
   const [game] = useState(() =>
     kind === 'snake' ? createSnake(seed) : createWordWhack(seed, category),
@@ -25,12 +32,55 @@ export function P1Game({
   const [view, setView] = useState<ReturnType<typeof game.snapshot>>(() => game.snapshot());
   const [started, setStarted] = useState(false);
   const gameArea = useRef<HTMLElement>(null);
+  const reportedRef = useRef(false);
+  const viewRef = useRef(view);
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
   function update(action: () => void) {
     action();
     setView(game.snapshot());
   }
   useEffect(() => {
-    if (!started || view.phase !== 'running') return;
+    if (!registerRuntime) return;
+    return registerRuntime({
+      readProgress: () => ({
+        score: Math.max(0, viewRef.current.score),
+        elapsedMs: viewRef.current.elapsedMs,
+      }),
+      stop: () => {
+        if (viewRef.current.phase !== 'finished') {
+          game.finish('aborted');
+          setView(game.snapshot());
+        }
+      },
+    });
+  }, [game, registerRuntime]);
+  useEffect(() => {
+    if (externalPaused && started && viewRef.current.phase === 'running') {
+      game.pause();
+      queueMicrotask(() => setView(game.snapshot()));
+    }
+  }, [externalPaused, game, started]);
+  useEffect(() => {
+    if (!finish || reportedRef.current || view.phase !== 'finished') return;
+    reportedRef.current = true;
+    const status = view.reason ?? 'completed';
+    const score = Math.max(0, view.score);
+    const outcome =
+      status === 'aborted' || status === 'error'
+        ? 'failure'
+        : kind === 'snake'
+          ? score >= 4
+            ? 'success'
+            : 'failure'
+          : score >= 6
+            ? 'success'
+            : 'failure';
+    finish({ outcome, status, elapsedMs: view.elapsedMs, score });
+  }, [finish, kind, view.elapsedMs, view.phase, view.reason, view.score]);
+  useEffect(() => {
+    if (!started || externalPaused || view.phase !== 'running') return;
     let frame: number;
     let previous = performance.now();
     function tick(now: number) {
@@ -63,7 +113,7 @@ export function P1Game({
       window.removeEventListener('blur', pause);
       document.removeEventListener('visibilitychange', visibility);
     };
-  }, [game, started, view.phase]);
+  }, [externalPaused, game, started, view.phase]);
 
   return (
     <section

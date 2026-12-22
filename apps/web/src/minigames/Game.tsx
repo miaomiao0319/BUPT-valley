@@ -17,13 +17,21 @@ export interface GameRuntime {
 }
 export type GameActivity = 'running' | 'paused' | 'finished';
 
-export function resultMessage(kind: '2048' | 'runner', result: Result) {
+export function resultMessage(kind: '2048' | 'runner' | 'snake' | 'word-whack', result: Result) {
   if (result.status === 'aborted') return '挑战已退出。';
   if (result.status === 'error') return '挑战因技术异常结束。';
   if (kind === '2048')
     return result.outcome === 'success'
       ? '挑战成功，已合成目标方块。'
       : '挑战失败，已无可移动的方块。';
+  if (kind === 'snake')
+    return result.outcome === 'success'
+      ? '挑战成功，已清除目标病毒。'
+      : '挑战失败，碰到墙壁、障碍或蛇身。';
+  if (kind === 'word-whack')
+    return result.outcome === 'success'
+      ? '挑战成功，英语单词识别达标。'
+      : '挑战结束，可再试一次提高得分。';
   return result.outcome === 'success' ? '挑战成功，已坚持至计时结束。' : '挑战失败，碰到障碍物。';
 }
 export type Options = {

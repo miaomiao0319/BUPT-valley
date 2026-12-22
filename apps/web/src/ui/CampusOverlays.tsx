@@ -134,6 +134,12 @@ export function GameMenu({
   onResume,
   onSave,
   onLoad,
+  onShop,
+  onWardrobe,
+  onPractice,
+  onAccount,
+  soundEnabled,
+  onToggleSound,
   onClose,
   challengeActive,
   saveStatus = 'idle',
@@ -141,6 +147,12 @@ export function GameMenu({
   onResume: () => void;
   onSave: () => void;
   onLoad: () => void;
+  onShop?: () => void;
+  onWardrobe?: () => void;
+  onPractice?: () => void;
+  onAccount?: () => void;
+  soundEnabled?: boolean;
+  onToggleSound?: () => void;
   onClose: () => void;
   challengeActive: boolean;
   saveStatus?: SaveStatus;
@@ -157,6 +169,31 @@ export function GameMenu({
         <button disabled={challengeActive} onClick={onLoad}>
           读取存档
         </button>
+        {onShop && (
+          <button disabled={challengeActive} onClick={onShop}>
+            服装商店
+          </button>
+        )}
+        {onWardrobe && (
+          <button disabled={challengeActive} onClick={onWardrobe}>
+            我的衣柜
+          </button>
+        )}
+        {onPractice && (
+          <button disabled={challengeActive} onClick={onPractice}>
+            小游戏练习
+          </button>
+        )}
+        {onAccount && (
+          <button disabled={challengeActive} onClick={onAccount}>
+            账号与云存档
+          </button>
+        )}
+        {onToggleSound && (
+          <button type="button" onClick={onToggleSound}>
+            音效：{soundEnabled ? '开' : '关'}
+          </button>
+        )}
       </div>
       {challengeActive && <p>挑战期间无法操作存档。</p>}
     </Dialog>

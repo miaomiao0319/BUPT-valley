@@ -73,7 +73,7 @@ export type ChallengeStatus =
   'none' | 'planned' | 'offered' | 'in-progress' | 'skipped' | 'settled' | 'interrupted' | 'missed';
 export type SessionRecord = {
   sessionId: string;
-  attendance: 'pending' | 'attended' | 'absent';
+  attendance: 'pending' | 'attended' | 'absent' | 'excused';
   challengeStatus: ChallengeStatus;
   selected: boolean;
   checkInKnowledge: number;

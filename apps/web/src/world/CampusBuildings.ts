@@ -22,7 +22,75 @@ export function campusMaterials() {
     louver: pixelPaint('metal', '#814630', ['#a77559', '#91634e', '#a47153'], 0.72),
     ochre: paint(0xe9a92c),
     floor: pixelPaint('tile', '#938b80', ['#b0a597', '#a79e93', '#b7aca0'], 0.32),
+    yannanWall: pixelPaint(
+      'brick',
+      '#7d756d',
+      ['#8e857d', '#948b83', '#857d75', '#8b837a'],
+      0.36,
+      0.85,
+    ),
+    yannanSpandrel: pixelPaint('tile', '#5e5650', ['#6b625b', '#635b54', '#706760'], 0.28, 0.88),
+    yannanPortal: pixelPaint('tile', '#9e5332', ['#b5613b', '#aa5935', '#bd6840'], 0.24, 0.8),
   };
+}
+
+function yannanVerticalSign(text: string, width: number, height: number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 160;
+  canvas.height = 460;
+  const ctx = canvas.getContext('2d')!;
+  const chars = [...text];
+  ctx.font = 'bold 96px "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  chars.forEach((ch, idx) => {
+    const y = ((idx + 0.5) / chars.length) * canvas.height;
+    ctx.fillStyle = '#3b332d';
+    ctx.fillText(ch, 84, y + 4);
+    ctx.fillStyle = '#f4efe6';
+    ctx.fillText(ch, 80, y);
+  });
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  return new THREE.Mesh(
+    new THREE.PlaneGeometry(width, height),
+    new THREE.MeshStandardMaterial({
+      map: texture,
+      transparent: true,
+      alphaTest: 0.35,
+      side: THREE.DoubleSide,
+    }),
+  );
+}
+
+function yannanCornerPlaque(label: string, width: number, height: number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 280;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#f8f9fb';
+  ctx.fillRect(0, 0, 280, 128);
+  ctx.fillStyle = '#2d6ab0';
+  ctx.fillRect(8, 8, 172, 112);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 42px "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('雁南园', 94, 52);
+  ctx.font = 'bold 20px sans-serif';
+  ctx.fillText('YANNAN YUAN', 94, 94);
+  const code = label.match(/S\d+/)?.[0] ?? 'S';
+  ctx.fillStyle = '#c83e3b';
+  ctx.font = 'bold 54px sans-serif';
+  ctx.fillText(code, 228, 66);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  return new THREE.Mesh(
+    new THREE.PlaneGeometry(width, height),
+    new THREE.MeshStandardMaterial({ map: texture, roughness: 0.45 }),
+  );
 }
 
 export function campusSign(text: string, width: number, height: number, panel = false) {
@@ -368,6 +436,115 @@ export function createExterior(
       signWidth = Math.min(4, w * 0.38);
       break;
     }
+    case 'south-dorm': {
+      // BUPT Shahe Yannan Yuan (雁南园): 6-story warm taupe-gray grid facade,
+      // dark horizontal-ribbed window spandrels, tall bronze louvers, recessed mid-level loggia,
+      // and signature warm terracotta-orange ground-floor pass-through portal.
+      const floors = 6;
+      const floorH = 2.52;
+      const totalH = floors * floorH;
+      const bw = w * 0.97;
+      const bd = d * 0.88;
+      const frontZ = bd / 2;
+      volume(0, 0, bw, bd, 0, floors, floorH, m.yannanWall, 'wide');
+      // Roof parapet coping
+      box(bw + 0.16, 0.22, bd + 0.16, 0, totalH + 0.11, 0, m.concrete);
+
+      const bays = Math.max(2, Math.round(bw / 2.75));
+      const spacing = bw / bays;
+      for (let i = 0; i < bays; i++) {
+        const bayCenter = -bw / 2 + (i + 0.5) * spacing;
+        const louverX = -bw / 2 + i * spacing + spacing * 0.11;
+        for (let level = 0; level < floors; level++) {
+          const baseY = level * floorH;
+          // Darker horizontal-ribbed spandrel directly beneath each window
+          box(spacing * 0.58, 0.72, 0.08, bayCenter, baseY + 0.42, frontZ + 0.03, m.yannanSpandrel);
+          box(
+            spacing * 0.58,
+            0.72,
+            0.08,
+            bayCenter,
+            baseY + 0.42,
+            -frontZ - 0.03,
+            m.yannanSpandrel,
+          );
+          // Tall vertical bronze louver panel alternating between paired room windows
+          if (level > 0 || i % 2 === 1) {
+            const centerY = baseY + floorH * 0.52;
+            box(0.32, 1.72, 0.075, louverX, centerY, frontZ + 0.038, m.louver);
+            for (let slat = 0; slat < 11; slat++) {
+              box(
+                0.33,
+                0.025,
+                0.06,
+                louverX,
+                centerY - 0.72 + slat * 0.144,
+                frontZ + 0.052,
+                m.yannanSpandrel,
+              );
+            }
+          }
+        }
+      }
+      // Subtle horizontal floor bands
+      for (let level = 1; level < floors; level++) {
+        box(bw + 0.06, 0.09, 0.09, 0, level * floorH, frontZ + 0.03, m.stone);
+        box(bw + 0.06, 0.09, 0.09, 0, level * floorH, -frontZ - 0.03, m.stone);
+      }
+      // Recessed mid-facade loggia cutout with railing (floors 2-3, visible on main elevations)
+      if (bw >= 9.5) {
+        const loggiaX = bw * 0.14;
+        const loggiaW = Math.min(3.1, bw * 0.16);
+        box(loggiaW, floorH * 1.92, 0.42, loggiaX, floorH * 2.96, frontZ - 0.1, m.recess);
+        box(loggiaW + 0.16, 0.12, 0.46, loggiaX, floorH * 2.02, frontZ - 0.06, m.concrete);
+        rail(loggiaX, frontZ + 0.04, floorH * 2.08, loggiaW - 0.1, false);
+      }
+      // Signature warm terracotta-orange ground-floor pass-through portal
+      if (bw >= 10) {
+        const portalX = bw * 0.22;
+        const portalW = Math.min(4.6, bw * 0.24);
+        const portalH = floorH * 1.18;
+        // Deep recessed portal interior + terracotta lining walls & soffit
+        box(portalW, portalH, 0.56, portalX, portalH / 2, frontZ - 0.12, m.recess);
+        box(
+          0.32,
+          portalH,
+          0.72,
+          portalX - portalW / 2 + 0.16,
+          portalH / 2,
+          frontZ - 0.04,
+          m.yannanPortal,
+        );
+        box(
+          0.32,
+          portalH,
+          0.72,
+          portalX + portalW / 2 - 0.16,
+          portalH / 2,
+          frontZ - 0.04,
+          m.yannanPortal,
+        );
+        box(portalW, 0.28, 0.76, portalX, portalH - 0.12, frontZ - 0.04, m.yannanPortal);
+        // Concrete lintel beam and low entry planter curb
+        box(portalW + 0.6, 0.24, 0.32, portalX, portalH + 0.14, frontZ + 0.06, m.yannanWall);
+        box(portalW * 0.42, 0.34, 0.9, portalX - portalW * 0.24, 0.17, frontZ + 0.36, m.stone);
+      }
+      // Recessed glass entrance lobby + accessible concrete ramp & silver handrail
+      const entryX = bw >= 10 ? -bw * 0.22 : 0;
+      const entryW = Math.min(3.4, bw * 0.34);
+      box(entryW + 0.3, 2.38, 0.26, entryX, 1.22, frontZ + 0.08, m.yannanSpandrel);
+      glazing(entryX, frontZ + 0.22, 1.12, entryW * 0.78, 1.98, 3);
+      box(entryW + 0.5, 0.22, 0.92, entryX, 2.48, frontZ + 0.24, m.stone);
+      // Accessible ramp + handrail
+      box(entryW + 0.8, 0.24, 1.05, entryX, 0.12, frontZ + 0.62, m.concrete);
+      rail(entryX, frontZ + 1.08, 0.24, entryW + 0.7, false);
+
+      signX = entryX;
+      signZ = frontZ + 0.68;
+      signY = 2.86;
+      signWidth = Math.min(4.2, w * 0.42);
+      break;
+    }
     case 'public': {
       volume(-w * 0.3, -d * 0.07, w * 0.39, d * 0.82, 0, 4, 2.93, m.brick);
       volume(w * 0.195, -d * 0.25, w * 0.61, d * 0.47, 0, 4, 3.05, m.brick, 'wide');
@@ -436,6 +613,17 @@ export function createExterior(
     const sign = campusSign(name, signWidth, Math.min(0.92, signWidth * 0.15));
     sign.position.set(signX, signY, signZ + 0.03);
     group.add(sign);
+    if (kind === 'south-dorm') {
+      // Vertical raised '雁南园' sign high on the corner + blue-white building plaque
+      const bw = w * 0.97;
+      const bd = d * 0.88;
+      const vertical = yannanVerticalSign('雁南园', 1.25, 3.6);
+      vertical.position.set(-bw * 0.36, 12.2, bd / 2 + 0.14);
+      group.add(vertical);
+      const plaque = yannanCornerPlaque(name, 1.45, 0.68);
+      plaque.position.set(bw * 0.42, 5.2, bd / 2 + 0.14);
+      group.add(plaque);
+    }
   }
   return { group, collision };
 }

@@ -101,11 +101,18 @@ export function makeSemesterResult(state: SnapshotLike): SemesterResult {
       courseId: p.courseId,
       name: state.courses.timetable.names.find((n) => n.courseId === p.courseId)!.name,
       knowledge: p.knowledge,
-      attended: sessions.filter(
-        (s) =>
+      attended: sessions.filter((s) => {
+        const attendance = state.courses.records.find(
+          (r) => r.sessionId === s.sessionId,
+        )?.attendance;
+        return (
           state.campus?.makeup === s.sessionId ||
-          state.courses.records.find((r) => r.sessionId === s.sessionId)?.attendance === 'attended',
-      ).length,
+          attendance === 'attended' ||
+          // A's version-2 prototype recorded excused lessons as attended in its summary.
+          // Preserve that result for migrated terms; new P1 leave uses campus.leave.
+          (state.campus?.randomCalls !== true && attendance === 'excused')
+        );
+      }).length,
       total: sessions.length,
     };
   });

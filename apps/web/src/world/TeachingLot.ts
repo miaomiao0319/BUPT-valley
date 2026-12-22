@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { createBlockMesh, paint, pixelPaint } from './BlockMesh';
 
 export const lotHalfSize = 65;
@@ -123,6 +124,8 @@ export function createTeachingLot() {
   return group;
 }
 
+export type WalkerInteraction = 'none' | 'eat' | 'stroke' | 'head-bump' | 'high-five' | 'photo';
+
 export function createCampusWalker() {
   const skin = paint(0xefb58d);
   const hair = paint(0x3f302d);
@@ -151,7 +154,15 @@ export function createCampusWalker() {
   torso.box(0.325, 0.344, 0.146, 0, 0.962, -0.172, pack);
   torso.box(0.252, 0.128, 0.045, 0, 0.925, -0.251, pocket);
   torso.box(0.136, 0.025, 0.018, 0, 0.951, -0.279, sole);
-  const group = torso.finish();
+
+  const hipY = 0.66;
+  const group = new THREE.Group();
+  const upperBody = new THREE.Group();
+  upperBody.position.set(0, hipY, 0);
+  const torsoMesh = torso.finish();
+  torsoMesh.position.y = -hipY;
+  upperBody.add(torsoMesh);
+  group.add(upperBody);
 
   function limb(side: number, arm: boolean) {
     const part = createBlockMesh();
@@ -165,8 +176,13 @@ export function createCampusWalker() {
       part.box(0.184, 0.034, 0.259, 0, -0.617, 0.045, sole);
     }
     const pivot = part.finish();
-    pivot.position.set(side * (arm ? 0.275 : 0.105), arm ? 1.12 : 0.654, 0);
-    group.add(pivot);
+    if (arm) {
+      pivot.position.set(side * 0.275, 1.12 - hipY, 0);
+      upperBody.add(pivot);
+    } else {
+      pivot.position.set(side * 0.105, 0.654, 0);
+      group.add(pivot);
+    }
     return pivot;
   }
   const leftArm = limb(-1, true);
@@ -176,9 +192,70 @@ export function createCampusWalker() {
   return {
     group,
     stride(phase: number, moving: boolean) {
+      upperBody.rotation.set(0, 0, 0);
+      leftArm.rotation.z = 0;
+      rightArm.rotation.z = 0;
       const swing = moving ? Math.sin(phase) * 0.62 : 0;
       leftLeg.rotation.x = rightArm.rotation.x = swing;
       rightLeg.rotation.x = leftArm.rotation.x = -swing;
+    },
+    setInteraction(action: WalkerInteraction, phase: number) {
+      upperBody.rotation.set(0, 0, 0);
+      leftArm.rotation.set(0, 0, 0);
+      rightArm.rotation.set(0, 0, 0);
+      leftLeg.rotation.set(0, 0, 0);
+      rightLeg.rotation.set(0, 0, 0);
+
+      switch (action) {
+        case 'eat': {
+          // Gentle forward lean placing/serving food
+          upperBody.rotation.x = 0.34;
+          rightArm.rotation.x = -0.92 + Math.sin(phase * 3) * 0.12;
+          leftArm.rotation.x = -0.24;
+          break;
+        }
+        case 'stroke': {
+          // Lean forward and pet smoothly with right hand
+          upperBody.rotation.x = 0.42;
+          rightArm.rotation.x = -1.04 + Math.sin(phase * 3.4) * 0.16;
+          rightArm.rotation.z = -0.16 + Math.cos(phase * 3.4) * 0.14;
+          leftArm.rotation.x = -0.2;
+          break;
+        }
+        case 'head-bump': {
+          // Warm forward crouch welcoming the cat's head bump
+          upperBody.rotation.x = 0.46 + Math.sin(phase * 3.2) * 0.08;
+          leftArm.rotation.x = -0.68;
+          leftArm.rotation.z = 0.2;
+          rightArm.rotation.x = -0.68;
+          rightArm.rotation.z = -0.2;
+          break;
+        }
+        case 'high-five': {
+          // Reach right hand out to high-five the dog's raised paw
+          upperBody.rotation.x = 0.22;
+          rightArm.rotation.x = -1.16 + Math.sin(phase * 4) * 0.2;
+          rightArm.rotation.z = -0.12;
+          leftArm.rotation.x = -0.14;
+          break;
+        }
+        case 'photo': {
+          // Cheerful campus photo wave pose facing the camera
+          upperBody.rotation.z = -0.05;
+          rightArm.rotation.x = -2.42 + Math.sin(phase * 2.2) * 0.12;
+          rightArm.rotation.z = -0.28;
+          leftArm.rotation.x = -0.2;
+          leftArm.rotation.z = 0.16;
+          break;
+        }
+        case 'none':
+        default:
+          break;
+      }
+    },
+    setOutfitColors(jacketHex: string, trimHex?: string) {
+      jacket.color.set(jacketHex);
+      if (trimHex) trim.color.set(trimHex);
     },
   };
 }

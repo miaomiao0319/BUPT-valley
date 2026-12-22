@@ -15,7 +15,7 @@ export interface Challenge {
   challengeId: string;
   courseId: string;
   courseSessionId: string;
-  gameId: '2048' | 'runner';
+  gameId: '2048' | 'runner' | 'snake' | 'word-whack';
   options: Options;
 }
 export type ChallengeResult = Result & {
@@ -37,7 +37,10 @@ function validResult(gameId: Challenge['gameId'], result: Result) {
   )
     return false;
   if (result.outcome === 'failure')
-    return ['aborted', 'error', 'completed'].includes(result.status);
+    return ['aborted', 'error', 'completed', 'timeout'].includes(result.status);
+  if (gameId === 'snake' || gameId === 'word-whack') {
+    return result.outcome === 'success' && ['completed', 'timeout'].includes(result.status);
+  }
   return (
     result.outcome === 'success' && result.status === (gameId === '2048' ? 'completed' : 'timeout')
   );
@@ -103,6 +106,8 @@ export class MiniGameManager {
     } else if (input.gameId === 'runner') {
       validateRunnerConfig(configRunner(input.options));
       seedRunner(input.options.seed);
+    } else if (input.gameId === 'snake' || input.gameId === 'word-whack') {
+      if (!Number.isSafeInteger(input.options.seed)) throw new Error('Invalid seed');
     } else throw new Error('Unsupported game');
     this.challenge = { ...input, options: { ...input.options } };
     this.used.add(input.challengeId);

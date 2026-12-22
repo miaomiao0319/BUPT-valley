@@ -4,11 +4,42 @@ import { createCampusScene, halfDepth, halfWidth } from './CampusScene';
 import { createCampusWalker } from './TeachingLot';
 import { validateCampusSnapshot, type WorldSnapshot } from './WorldSnapshot';
 import { firstPersonMovement, preventSidewaysSlide } from './FirstPersonMovement';
+import {
+  computePhotoFraming,
+  PET_IDS,
+  PET_WORLD_CONFIG,
+  PetWorldController,
+  type NearbyPet,
+  type PetRuntimeState,
+} from './PetSystem';
+import { createCatalogPetVisual, type PetVariantId } from './PetCatalog';
+import {
+  createPetFoodBowl,
+  createPetReactionFX,
+  type PetFoodBowl,
+  type PetReactionFX,
+} from './PetProps';
+import { type PetId, type PetVisual, type PetVisualFactory } from './PetVisual';
+import {
+  createDormInteriorScene,
+  type DormInteriorScene,
+  type DormScenePhase,
+} from './DormInterior';
 
 type Direction = { x: number; z: number };
 let rapierReady: Promise<void> | undefined;
 
-export async function createWorld(container: HTMLElement, direction: () => Direction) {
+export type CreateWorldOptions = {
+  petVisualFactory?: PetVisualFactory;
+  petVariants?: Partial<Record<PetId, PetVariantId>>;
+  onDormExitDoor?: (dormId: string) => void;
+};
+
+export async function createWorld(
+  container: HTMLElement,
+  direction: () => Direction,
+  worldOptions: CreateWorldOptions = {},
+) {
   rapierReady ??= RAPIER.init();
   await rapierReady;
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -19,11 +50,16 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
   const faded = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
   const listeners = new AbortController();
   let sizeObserver: ResizeObserver | undefined;
+  let dormInterior: DormInteriorScene | null = null;
+  let activeDorm: { dormId: string; phase: DormScenePhase } | null = null;
 
   function dispose() {
     listeners.abort();
     sizeObserver?.disconnect();
     cancelAnimationFrame(frame);
+    dormInterior?.dispose();
+    dormInterior = null;
+    activeDorm = null;
     physics?.free();
     physics = undefined;
     for (const [mesh, original] of faded) {
@@ -87,14 +123,82 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
 
     const campus = createCampusScene();
     const walker = createCampusWalker();
-    scene.add(campus.group, walker.group);
+    const petVariants: Record<PetId, PetVariantId> = {
+      cat: worldOptions.petVariants?.cat ?? 'cat-ginger',
+      dog: worldOptions.petVariants?.dog ?? 'dog-shiba',
+    };
+    const petVisualFactory: PetVisualFactory =
+      worldOptions.petVisualFactory ?? ((id) => createCatalogPetVisual(petVariants[id]));
+    const petVisuals: Record<PetId, PetVisual> = {
+      cat: petVisualFactory('cat'),
+      dog: petVisualFactory('dog'),
+    };
+    const petBowls: Record<PetId, PetFoodBowl> = {
+      cat: createPetFoodBowl('cat'),
+      dog: createPetFoodBowl('dog'),
+    };
+    const petFX: Record<PetId, PetReactionFX> = {
+      cat: createPetReactionFX('classic-big'),
+      dog: createPetReactionFX('classic-big'),
+    };
+    const petController = new PetWorldController(campus.solids, halfWidth, halfDepth);
+    scene.add(
+      campus.group,
+      walker.group,
+      petVisuals.cat.group,
+      petVisuals.dog.group,
+      petBowls.cat.group,
+      petBowls.dog.group,
+      petFX.cat.group,
+      petFX.dog.group,
+    );
     walker.group.traverse((object) => object.layers.enable(1));
+    for (const id of PET_IDS) {
+      petVisuals[id].group.traverse((object) => object.layers.enable(1));
+    }
     scene.traverse((object) => {
       if (object instanceof THREE.Light) object.layers.enable(1);
     });
     let location = campus.location.get('teaching')!;
     const spawn = { x: location.walk[0], y: 0.73, z: location.walk[1] };
     walker.group.position.set(spawn.x, 0.016, spawn.z);
+
+    function syncPetVisuals() {
+      const states = petController.getStates();
+      for (const id of PET_IDS) {
+        const st = states[id];
+        const visual = petVisuals[id];
+        visual.group.position.set(st.position[0], st.position[1], st.position[2]);
+        visual.group.rotation.y = st.rotationY;
+        visual.setVisible(st.visible);
+        visual.setPose(st.pose, st.phase);
+
+        const eating = st.visible && st.pose === 'eat';
+        const bowlDist = id === 'cat' ? 0.34 : 0.44;
+        petBowls[id].setPlaced(
+          eating,
+          st.position[0] + Math.sin(st.rotationY) * bowlDist,
+          st.position[2] + Math.cos(st.rotationY) * bowlDist,
+          st.rotationY,
+        );
+
+        const showFX =
+          st.visible &&
+          (st.pose === 'eat' ||
+            st.pose === 'stroke' ||
+            st.pose === 'head-bump' ||
+            st.pose === 'high-five' ||
+            st.pose === 'photo');
+        petFX[id].update(
+          showFX,
+          st.position[0],
+          st.position[1] + (id === 'cat' ? 0.56 : 0.76),
+          st.position[2],
+          st.phase,
+        );
+      }
+    }
+    syncPetVisuals();
 
     physics = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     const world = physics;
@@ -153,6 +257,22 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
     let pitch = 1.05;
     let distance = 12;
     let overview = false;
+    let photoSession: {
+      petId: PetId;
+      focus: THREE.Vector3;
+      cameraPosition: THREE.Vector3;
+      saved: {
+        firstPerson: boolean;
+        angle: number;
+        pitch: number;
+        distance: number;
+        overview: boolean;
+        focus: THREE.Vector3;
+        walkerRotationY: number;
+        petPosition: [number, number, number];
+        petRotationY: number;
+      };
+    } | null = null;
     focus.set(spawn.x, 1.13, spawn.z);
     const lightAnchor = new THREE.Vector3(Number.POSITIVE_INFINITY, 0, 0);
     function adjustLight() {
@@ -249,11 +369,31 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
     let accumulator = 0;
     let walkingPhase = 0;
     let wasMoving = false;
+    let photoPhase = 0;
+    let activePlayerReaction: {
+      action: 'eat' | 'stroke' | 'head-bump' | 'high-five';
+      remaining: number;
+      phase: number;
+    } | null = null;
     const step = 1 / 60;
     const loop = (now: number) => {
-      if (previous && enabled && !overview) accumulator += Math.min((now - previous) / 1000, 0.1);
+      const rawDelta = previous ? Math.min((now - previous) / 1000, 0.1) : 0;
+      if (activeDorm && dormInterior) {
+        previous = now;
+        const moveInput = activeDorm.phase === 'morning-roam' ? direction() : { x: 0, z: 0 };
+        const dormEvent = dormInterior.update(rawDelta, moveInput);
+        dormInterior.render(renderer, camera.aspect);
+        if (dormEvent === 'exit-door') {
+          const dormId = activeDorm.dormId;
+          worldOptions.onDormExitDoor?.(dormId);
+        }
+        frame = requestAnimationFrame(loop);
+        return;
+      }
+      if (previous && enabled && !overview && !photoSession) accumulator += rawDelta;
       previous = now;
-      while (enabled && !overview && accumulator >= step) {
+      let petsActive = false;
+      while (enabled && !overview && !photoSession && accumulator >= step) {
         const move = direction();
         const length = Math.hypot(move.x, move.z) || 1;
         const movement = firstPerson
@@ -289,18 +429,50 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
         walker.group.position.set(next.x, next.y - 0.658, next.z);
         const isMoving = Math.hypot(corrected.x, corrected.z) > 0.002;
         if (isMoving) {
+          activePlayerReaction = null;
           walkingPhase += 0.31;
           if (!firstPerson) walker.group.rotation.y = Math.atan2(dx, dz);
         }
-        walker.stride(walkingPhase, isMoving);
-        if (isMoving || wasMoving || Math.abs(corrected.y) > 0.001)
+        if (activePlayerReaction) {
+          activePlayerReaction.remaining -= step;
+          activePlayerReaction.phase += step * 4.5;
+          if (activePlayerReaction.remaining <= 0) {
+            activePlayerReaction = null;
+            walker.stride(walkingPhase, false);
+          } else {
+            walker.setInteraction(activePlayerReaction.action, activePlayerReaction.phase);
+            petsActive = true;
+          }
+        } else {
+          walker.stride(walkingPhase, isMoving);
+        }
+        petController.step(step, [next.x, next.y, next.z], walker.group.rotation.y);
+        const petStates = petController.getStates();
+        if (
+          petStates.cat.pose !== 'idle' ||
+          petStates.dog.pose !== 'idle' ||
+          petStates.cat.following ||
+          petStates.dog.following
+        ) {
+          petsActive = true;
+        }
+        if (isMoving || wasMoving || petsActive || Math.abs(corrected.y) > 0.001)
           renderer.shadowMap.needsUpdate = true;
-        renderRequested ||= isMoving || wasMoving || Math.abs(corrected.y) > 0.001;
+        renderRequested ||= isMoving || wasMoving || petsActive || Math.abs(corrected.y) > 0.001;
         wasMoving = isMoving;
         accumulator -= step;
       }
+      if (photoSession && rawDelta > 0) {
+        const p = body.translation();
+        photoPhase += rawDelta * 3.5;
+        walker.setInteraction('photo', photoPhase);
+        petController.step(rawDelta, [p.x, p.y, p.z], walker.group.rotation.y);
+        renderRequested = true;
+      }
+      syncPetVisuals();
       const wide = overview ? 1 : 0;
-      if (overview) target.set(0, 2.6, 0);
+      if (photoSession) target.copy(photoSession.focus);
+      else if (overview) target.set(0, 2.6, 0);
       else
         target.set(
           walker.group.position.x + wide * (location.eye[0] - location.walk[0]),
@@ -313,7 +485,7 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
         return;
       }
       renderRequested = false;
-      if (wide === 0) focus.copy(target);
+      if (wide === 0 || photoSession) focus.copy(target);
       else focus.lerp(target, 0.14);
       offset.setFromSpherical(
         spherical.set(
@@ -328,8 +500,9 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
         mesh.material = original;
       }
       faded.clear();
-      walker.group.visible = !firstPerson;
-      if (firstPerson) {
+      const activeFirstPerson = firstPerson && !photoSession;
+      walker.group.visible = !activeFirstPerson;
+      if (activeFirstPerson) {
         camera.position.set(
           walker.group.position.x,
           walker.group.position.y + 1.5,
@@ -337,8 +510,13 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
         );
         camera.lookAt(camera.position.clone().sub(offset));
       } else {
-        camera.position.copy(focus).add(offset);
-        camera.lookAt(focus);
+        if (photoSession) {
+          camera.position.copy(photoSession.cameraPosition);
+          camera.lookAt(photoSession.focus);
+        } else {
+          camera.position.copy(focus).add(offset);
+          camera.lookAt(focus);
+        }
         raycaster.set(focus, camera.position.clone().sub(focus).normalize());
         raycaster.far = camera.position.distanceTo(focus);
         for (const hit of raycaster.intersectObject(campus.group, true)) {
@@ -370,7 +548,7 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
       }
       adjustLight();
       renderer.render(scene, camera);
-      if (!firstPerson && faded.size > 0) {
+      if (!activeFirstPerson && faded.size > 0) {
         renderer.autoClear = false;
         renderer.clearDepth();
         camera.layers.set(1);
@@ -384,8 +562,37 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
       frame = requestAnimationFrame(loop);
     };
     frame = requestAnimationFrame(loop);
+    function exitPhotoSession() {
+      if (!photoSession) return;
+      const { petId, saved } = photoSession;
+      photoSession = null;
+      photoPhase = 0;
+      firstPerson = saved.firstPerson;
+      angle = saved.angle;
+      pitch = saved.pitch;
+      distance = saved.distance;
+      overview = saved.overview;
+      focus.copy(saved.focus);
+      walker.group.rotation.y = saved.walkerRotationY;
+      walker.setInteraction('none', 0);
+      petController.setPhotoTarget(null);
+      petController.setFollowing(petController.getFollowingPetId());
+      const currentPet = petController.getStates()[petId];
+      if (
+        currentPet.position[0] !== saved.petPosition[0] ||
+        currentPet.position[2] !== saved.petPosition[2]
+      ) {
+        petController.setPhotoTarget(petId, saved.petPosition, saved.petRotationY);
+        petController.setPhotoTarget(null);
+      }
+      syncPetVisuals();
+      renderRequested = true;
+      renderer.shadowMap.needsUpdate = true;
+    }
+
     return {
       setFirstPerson(value: boolean) {
+        if (photoSession) return;
         firstPerson = value;
         pitch = value ? Math.PI / 2 : 1.05;
         renderRequested = true;
@@ -400,6 +607,7 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
       },
       restoreSnapshot(snapshot: WorldSnapshot): boolean {
         if (!validateCampusSnapshot(snapshot, campus.solids, halfWidth, halfDepth)) return false;
+        if (photoSession) exitPhotoSession();
         const [x, y, z] = snapshot.position;
         body.setTranslation({ x, y, z }, true);
         body.setNextKinematicTranslation({ x, y, z });
@@ -407,6 +615,8 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
         walker.group.position.set(x, y - 0.658, z);
         walker.group.rotation.y = snapshot.rotationY;
         walker.stride(0, false);
+        petController.onSceneRestored(snapshot.sceneId, [x, y, z], snapshot.rotationY);
+        syncPetVisuals();
         overview = false;
         distance = 12;
         focus.set(x, 1.13, z);
@@ -417,6 +627,7 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
         return true;
       },
       visit(id: string) {
+        if (photoSession) exitPhotoSession();
         renderRequested = true;
         const next = campus.location.get(id);
         if (!next) return;
@@ -435,11 +646,18 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
           location.eye[1] - position.z,
         );
         walker.stride(0, false);
+        petController.onSceneRestored(
+          'shahe-campus',
+          [position.x, position.y, position.z],
+          walker.group.rotation.y,
+        );
+        syncPetVisuals();
         focus.set(position.x, 1.13, position.z);
         renderer.shadowMap.needsUpdate = true;
         accumulator = 0;
       },
       showOverview() {
+        if (photoSession) exitPhotoSession();
         renderRequested = true;
         overview = true;
         focus.set(0, 2.6, 0);
@@ -452,7 +670,218 @@ export async function createWorld(container: HTMLElement, direction: () => Direc
         enabled = value;
         accumulator = 0;
         previous = 0;
-        if (!value && pointer !== undefined) canvas.releasePointerCapture(pointer);
+        if (value) renderRequested = true;
+        if (!value && pointer !== undefined && canvas.hasPointerCapture?.(pointer))
+          canvas.releasePointerCapture(pointer);
+      },
+      getNearbyPet(): NearbyPet | null {
+        const position = body.translation();
+        return petController.getNearbyPet([position.x, position.y, position.z]);
+      },
+      getPetStates(): Record<PetId, PetRuntimeState> {
+        return petController.getStates();
+      },
+      getPetVariants(): Record<PetId, PetVariantId> {
+        return { ...petVariants };
+      },
+      setFollowingPet(
+        petId: PetId | null,
+        options: { reposition?: boolean; resetHome?: boolean } = {},
+      ) {
+        const position = body.translation();
+        petController.setFollowing(petId, {
+          ...options,
+          playerPos: [position.x, position.y, position.z],
+          playerYaw: walker.group.rotation.y,
+        });
+        syncPetVisuals();
+        renderRequested = true;
+        renderer.shadowMap.needsUpdate = true;
+      },
+      playPetReaction(petId: PetId, pose: 'eat' | 'stroke' | 'head-bump' | 'high-five') {
+        petController.triggerReaction(petId, pose);
+        if (!firstPerson && !overview) {
+          const petState = petController.getStates()[petId];
+          const playerPos = body.translation();
+          walker.group.rotation.y = Math.atan2(
+            petState.position[0] - playerPos.x,
+            petState.position[2] - playerPos.z,
+          );
+        }
+        activePlayerReaction = { action: pose, remaining: 2.0, phase: 0 };
+        walker.setInteraction(pose, 0);
+        syncPetVisuals();
+        renderRequested = true;
+        renderer.shadowMap.needsUpdate = true;
+      },
+      enterPhotoMode(petId: PetId): boolean {
+        const position = body.translation();
+        const nearby = petController.getNearbyPet([position.x, position.y, position.z]);
+        if (!nearby || nearby.id !== petId) return false;
+        if (photoSession) exitPhotoSession();
+        const petState = petController.getStates()[petId];
+        const framing = computePhotoFraming(
+          [position.x, position.y, position.z],
+          walker.group.rotation.y,
+          petState.position,
+          PET_WORLD_CONFIG[petId].radius,
+          campus.solids,
+          halfWidth,
+          halfDepth,
+        );
+        const focusVec = new THREE.Vector3(...framing.focus);
+        const camVec = new THREE.Vector3(...framing.cameraPosition);
+        // Verify against rendered building geometry and pull camera in if a facade sits closer.
+        raycaster.set(focusVec, camVec.clone().sub(focusVec).normalize());
+        raycaster.far = camVec.distanceTo(focusVec);
+        for (const hit of raycaster.intersectObject(campus.group, true)) {
+          if (!(hit.object instanceof THREE.Mesh)) continue;
+          let parent: THREE.Object3D | null = hit.object;
+          while (parent && !parent.userData.building) parent = parent.parent;
+          if (!parent) continue;
+          if (hit.distance > 1.65) {
+            const dir = camVec.clone().sub(focusVec).normalize();
+            camVec.copy(focusVec).addScaledVector(dir, Math.max(1.6, hit.distance - 0.35));
+          }
+          break;
+        }
+        photoSession = {
+          petId,
+          focus: focusVec,
+          cameraPosition: camVec,
+          saved: {
+            firstPerson,
+            angle,
+            pitch,
+            distance,
+            overview,
+            focus: focus.clone(),
+            walkerRotationY: walker.group.rotation.y,
+            petPosition: [...petState.position] as [number, number, number],
+            petRotationY: petState.rotationY,
+          },
+        };
+        activePlayerReaction = null;
+        photoPhase = 0;
+        walker.group.rotation.y = framing.playerRotationY;
+        walker.setInteraction('photo', 0);
+        petController.setPhotoTarget(petId, framing.petPosition, framing.petRotationY);
+        syncPetVisuals();
+        overview = false;
+        renderRequested = true;
+        renderer.shadowMap.needsUpdate = true;
+        return true;
+      },
+      exitPhotoMode() {
+        exitPhotoSession();
+      },
+      enterDormRoom(dormId: string, phase: DormScenePhase = 'night-bed'): boolean {
+        if (photoSession) exitPhotoSession();
+        dormInterior ??= createDormInteriorScene();
+        dormInterior.setPhase(phase);
+        activeDorm = { dormId, phase };
+        previous = 0;
+        accumulator = 0;
+        renderRequested = true;
+        return true;
+      },
+      setDormPhase(phase: DormScenePhase) {
+        if (!activeDorm || !dormInterior) return;
+        activeDorm = { ...activeDorm, phase };
+        dormInterior.setPhase(phase);
+        renderRequested = true;
+      },
+      exitDormRoom(dormId?: string) {
+        const targetDormId = dormId ?? activeDorm?.dormId;
+        activeDorm = null;
+        const next = targetDormId ? campus.location.get(targetDormId) : undefined;
+        if (next) {
+          location = next;
+          overview = false;
+          const outwardYaw = Math.atan2(next.walk[0] - next.eye[0], next.walk[1] - next.eye[1]);
+          const dirX = Math.sin(outwardYaw);
+          const dirZ = Math.cos(outwardYaw);
+          // Step out onto the bright open campus walkway in front of the dorm, away from building overhangs
+          let spawnX = next.walk[0];
+          let spawnZ = next.walk[1];
+          for (const push of [3.2, 2.2, 1.2]) {
+            const cx = next.walk[0] + dirX * push;
+            const cz = next.walk[1] + dirZ * push;
+            const blocked =
+              Math.abs(cx) > halfWidth - 1.5 ||
+              Math.abs(cz) > halfDepth - 1.5 ||
+              campus.solids.some(
+                (s) =>
+                  Math.abs(cx - s.x) < s.width / 2 + 0.75 &&
+                  Math.abs(cz - s.z) < s.depth / 2 + 0.75,
+              );
+            if (!blocked) {
+              spawnX = cx;
+              spawnZ = cz;
+              break;
+            }
+          }
+          const position = { x: spawnX, y: 0.73, z: spawnZ };
+          body.setTranslation(position, true);
+          body.setNextKinematicTranslation(position);
+          world.step();
+          walker.group.position.set(position.x, 0.02, position.z);
+          walker.group.rotation.y = outwardYaw;
+          walker.stride(0, false);
+          pitch = 1.02;
+          distance = 12;
+          focus.set(position.x, 1.13, position.z);
+          // Pick an unobstructed open-air camera angle on the sunny exterior side of the dorm
+          let bestAngle = outwardYaw + 0.36;
+          const candidates = [
+            outwardYaw + 0.36,
+            outwardYaw - 0.36,
+            outwardYaw,
+            outwardYaw + 0.85,
+            outwardYaw - 0.85,
+            outwardYaw + 1.35,
+            outwardYaw - 1.35,
+          ];
+          const testOffset = new THREE.Vector3();
+          const testCam = new THREE.Vector3();
+          for (const cand of candidates) {
+            testOffset.setFromSpherical(
+              spherical.set(
+                distance * Math.max(1, 1.26 / Math.max(0.5, camera.aspect)),
+                pitch,
+                cand,
+              ),
+            );
+            testCam.copy(focus).add(testOffset);
+            raycaster.set(focus, testCam.clone().sub(focus).normalize());
+            raycaster.far = testCam.distanceTo(focus);
+            const occluded = raycaster.intersectObject(campus.group, true).some((hit) => {
+              let p: THREE.Object3D | null = hit.object;
+              while (p && !p.userData.building) p = p.parent;
+              return Boolean(p);
+            });
+            if (!occluded) {
+              bestAngle = cand;
+              break;
+            }
+          }
+          angle = bestAngle;
+          renderer.toneMappingExposure = 1.22;
+          petController.onSceneRestored(
+            'shahe-campus',
+            [position.x, position.y, position.z],
+            outwardYaw,
+          );
+          syncPetVisuals();
+        }
+        previous = 0;
+        accumulator = 0;
+        renderRequested = true;
+        renderer.shadowMap.needsUpdate = true;
+      },
+      setPlayerOutfit(jacketHex: string, trimHex?: string) {
+        walker.setOutfitColors(jacketHex, trimHex);
+        renderRequested = true;
       },
       dispose,
     };

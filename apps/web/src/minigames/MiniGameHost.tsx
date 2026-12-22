@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { Game, resultMessage, type GameActivity } from './Game';
 import { MiniGameManager } from './MiniGameManager';
+import { P1Game } from './P1Game';
 
 export function MiniGameHost({
   manager,
@@ -18,6 +19,18 @@ export function MiniGameHost({
   const result = manager.getResult();
   if (result && !manager.hasMountedGame())
     return <p role="status">{resultMessage(challenge.gameId, result)}</p>;
+  if (challenge.gameId === 'snake' || challenge.gameId === 'word-whack') {
+    return (
+      <P1Game
+        key={challenge.challengeId}
+        kind={challenge.gameId}
+        seed={challenge.options.seed}
+        externalPaused={state === 'paused'}
+        registerRuntime={(runtime) => manager.registerRuntime(challenge.challengeId, runtime)}
+        finish={manager.createFinishHandler()}
+      />
+    );
+  }
   return (
     <Game
       key={challenge.challengeId}

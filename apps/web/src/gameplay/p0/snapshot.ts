@@ -201,7 +201,20 @@ export function validateSnapshot(input: unknown): Result<State> {
         (session.day === clock.day &&
           semester.status !== 'completed' &&
           clock.minuteOfDay < window.start);
-      if (r.attendance === 'pending' || r.attendance === 'absent') {
+      // Version-2 saves (and their migrated terms) may contain A's legacy excused record.
+      // New P1 terms use campus.leave and campus.makeup instead.
+      if (r.attendance === 'excused' && randomCalls) return fail('INVALID_ATTENDANCE');
+      if (r.attendance === 'pending' || r.attendance === 'absent' || r.attendance === 'excused') {
+        const expectedStatus =
+          r.attendance === 'excused'
+            ? r.selected
+              ? 'skipped'
+              : 'none'
+            : r.selected
+              ? expired
+                ? 'missed'
+                : 'planned'
+              : 'none';
         if (
           (r.attendance === 'pending' && expired) ||
           (r.attendance === 'absent' && !expired) ||
@@ -209,7 +222,7 @@ export function validateSnapshot(input: unknown): Result<State> {
           r.challenge !== null ||
           r.result !== null ||
           r.reward !== null ||
-          r.challengeStatus !== (r.selected ? (expired ? 'missed' : 'planned') : 'none')
+          r.challengeStatus !== expectedStatus
         )
           return fail('INVALID_ATTENDANCE');
         continue;

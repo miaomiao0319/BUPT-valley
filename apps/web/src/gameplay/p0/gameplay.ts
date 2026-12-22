@@ -18,6 +18,7 @@ import {
   applyResourceDelta,
   createInitialResources,
   type ResourceActionId,
+  type ResourceDelta,
 } from '../resources/resourceSystem.js';
 import {
   clone,
@@ -543,6 +544,95 @@ function createEngine(config: NewGameConfig, options: Options, p1: boolean) {
     return ok(tx.data);
   }
 
+  /** Unified authoritative resource adjustment for P1 features (shop, cards, events, roll calls). */
+  function adjustResources(delta: ResourceDelta) {
+    // The formal P1 engine uses B’s campus commands, not the legacy App adapters.
+    if (p1) return fail('LEGACY_COMMAND_DISABLED');
+    const check = active();
+    if (!check.ok) return check;
+    const state = check.data;
+    const tx = applyResourceDelta(state.resources, delta);
+    if (!tx.ok) return tx;
+    state.resources = tx.data.after;
+    publish(state);
+    return ok(tx.data);
+  }
+
+  function recomputeCourseKnowledge(state: State) {
+    const knowledge = { math: 0, pe: 0, computer: 0, english: 0 };
+    for (const [i, session] of state.courses.timetable.sessions.entries()) {
+      const r = state.courses.records[i]!;
+      if (r.attendance !== 'attended') continue;
+      const id = session.courseId;
+      const gain = Math.min(30, 100 - knowledge[id]);
+      r.checkInKnowledge = gain;
+      knowledge[id] += gain;
+      if (r.challengeStatus === 'settled' && r.result && r.reward) {
+        const reward = rewardFor(r.result);
+        const extra = Math.min(reward.knowledge, 100 - knowledge[id]);
+        knowledge[id] += extra;
+        r.reward = { ...r.reward, knowledgeGained: extra, knowledgeAfter: knowledge[id] };
+      }
+    }
+    for (const p of state.courses.progress) {
+      p.knowledge = knowledge[p.courseId];
+    }
+  }
+
+  /** Authoritatively convert an expired absent session into attended via makeup card. */
+  function correctAbsence(sessionId: string, expBonus = 0) {
+    // The formal P1 engine uses B’s campus commands, not the legacy App adapters.
+    if (p1) return fail('LEGACY_COMMAND_DISABLED');
+    const check = active();
+    if (!check.ok) return check;
+    const state = check.data;
+    const index = state.courses.timetable.sessions.findIndex((s) => s.sessionId === sessionId);
+    if (index === -1) return fail('SESSION_NOT_FOUND');
+    const session = state.courses.timetable.sessions[index]!;
+    const record = state.courses.records[index]!;
+    if (record.attendance !== 'absent') return fail('NOT_ABSENT');
+    const dayEntry = state.days[session.day - 1];
+    if (!dayEntry) return fail('INVALID_DAY_RECORD');
+    if (expBonus !== 0) {
+      const tx = applyResourceDelta(state.resources, { campusExp: expBonus });
+      if (!tx.ok) return tx;
+      state.resources = tx.data.after;
+    }
+    record.attendance = 'attended';
+    record.challengeStatus = record.selected ? 'skipped' : 'none';
+    dayEntry.attended += 1;
+    recomputeCourseKnowledge(state);
+    publish(state);
+    return ok(reader.getState());
+  }
+
+  /** Authoritatively mark an upcoming pending session as excused via leave slip. */
+  function excuseAbsence(sessionId: string) {
+    // The formal P1 engine uses B’s campus commands, not the legacy App adapters.
+    if (p1) return fail('LEGACY_COMMAND_DISABLED');
+    const check = active();
+    if (!check.ok) return check;
+    const state = check.data;
+    const index = state.courses.timetable.sessions.findIndex((s) => s.sessionId === sessionId);
+    if (index === -1) return fail('SESSION_NOT_FOUND');
+    const session = state.courses.timetable.sessions[index]!;
+    const record = state.courses.records[index]!;
+    if (record.attendance !== 'pending') return fail('NOT_PENDING');
+    const expired =
+      session.day < state.clock.day ||
+      (session.day === state.clock.day &&
+        state.clock.minuteOfDay >= attendanceInfo(state, sessionId)!.end);
+    if (expired) return fail('SESSION_EXPIRED');
+    record.attendance = 'excused';
+    record.challengeStatus = record.selected ? 'skipped' : 'none';
+    record.checkInKnowledge = 0;
+    record.challenge = null;
+    record.result = null;
+    record.reward = null;
+    publish(state);
+    return ok(reader.getState());
+  }
+
   function petAction(action: PetAction, id: PetId, context: PetContext) {
     const check = active();
     if (!check.ok) return check;
@@ -705,6 +795,9 @@ function createEngine(config: NewGameConfig, options: Options, p1: boolean) {
         enterLocation,
         sleep,
         startNextSemester,
+        adjustResources,
+        correctAbsence,
+        excuseAbsence,
         buyFood: (foodId: string, context: InteractionContext) =>
           resourceAction('cafeteriaMeal', context, foodId),
         rest: (context: InteractionContext) => resourceAction('dormRest', context),
