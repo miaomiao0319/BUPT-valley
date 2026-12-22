@@ -1,5 +1,11 @@
 # A 模块交接记录
 
+## 2026-12-22 · 镜头遮挡装饰物与建筑淡化（待验收）
+
+- 摄像机碰撞新增独立的 CAMERA_ONLY 分组：为建筑雨棚、门廊柱、阳台栏杆、树冠等装饰物生成仅镜头可见的碰撞盒，玩家控制器与相机查询分组隔离，装饰物不会阻挡角色移动。
+- 第三人称紧角回退：当所有候选偏航角都只能缩到角色淡出距离以内时，镜头忽略建筑分组穿过墙体并保持可用距离；视线穿过的建筑组临时淡化至 18% 不透明度，离开后恢复，材质克隆缓存随世界销毁释放。
+- 新增分组隔离与视线-包围盒相交测试；typecheck、定向 eslint、format:check、Web 测试 351 项及 build 通过。全量 `npm run lint` 仍会被仓库既有 `.local-ai` 临时副本中的多份 tsconfig 干扰；尚未逐一浏览器验收各建筑与树冠遮挡角度。
+
 ## 建筑交互区域
 
 - App 提供 getInteractionLocation、subscribeInteractionLocation、onInteractionLocationChanged、onInteractionRequested 和 requestInteraction；范围围绕各建筑入口点，交互时重新确认位置。教学实验综合楼和学生活动中心用于签到，风味餐厅用于用餐，雁北园 A 区用于休息，遵循现有 B 地点规则。

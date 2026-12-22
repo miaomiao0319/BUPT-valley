@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createBlockMesh, paint, pixelPaint } from './BlockMesh';
 import { campusMaterials, campusSign, createExterior } from './CampusBuildings';
+import { type CameraBox } from './CameraAssist';
 import {
   futureParcels,
   lake,
@@ -15,7 +16,15 @@ import {
 } from './CampusLayout';
 import { createTeachingBuilding } from './TeachingBuilding';
 
-export type CampusSolid = { x: number; z: number; width: number; depth: number; height: number };
+export type CampusSolid = {
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  height: number;
+  /** Visual group faded only as a last-resort camera fallback. */
+  building?: THREE.Object3D;
+};
 export const halfWidth = 163;
 export const halfDepth = 105;
 
@@ -44,6 +53,7 @@ export function createCampusScene() {
   const { box, finish } = createBlockMesh();
   const materials = campusMaterials();
   const solids: CampusSolid[] = [];
+  const cameraObstacles: CameraBox[] = [];
   const group = new THREE.Group();
   const grass = pixelPaint('grass', '#90b850', ['#88b147', '#a0c45b', '#7fab49', '#b0ca62'], 0.22);
   const garden = pixelPaint('grass', '#a2bb6b', ['#99b463', '#94b069', '#aec376'], 0.21);
@@ -178,6 +188,7 @@ export function createCampusScene() {
           width: v.right - v.left,
           depth: v.front - v.back,
           height: v.height,
+          building: teaching.group,
         });
       }
       land([1241, 702, 1567, 962], 0.009, plaza);
@@ -205,6 +216,17 @@ export function createCampusScene() {
             width: sideways ? v.depth : v.width,
             depth: sideways ? v.width : v.depth,
             height: v.height,
+            building: model.group,
+          });
+        }
+        for (const v of model.cameraObstacles) {
+          cameraObstacles.push({
+            x: p.x + Math.cos(theta) * v.x + Math.sin(theta) * v.z,
+            y: v.y,
+            z: p.z - Math.sin(theta) * v.x + Math.cos(theta) * v.z,
+            width: sideways ? v.depth : v.width,
+            depth: sideways ? v.width : v.depth,
+            height: v.height,
           });
         }
         land(rect, 0.006, plaza);
@@ -212,6 +234,7 @@ export function createCampusScene() {
     } else {
       const height = site.height ?? 7;
       const placeholderBlocks = createBlockMesh();
+      const placeholderSolids: CampusSolid[] = [];
       for (const rect of pts) {
         const p = area(rect);
         placeholderBlocks.box(p.width, height, p.depth, p.x, height / 2, p.z, placeholder);
@@ -233,9 +256,11 @@ export function createCampusScene() {
           p.z,
           placeholderRoof,
         );
-        solids.push({ ...p, height });
+        placeholderSolids.push({ ...p, height });
       }
       const placeholderGroup = placeholderBlocks.finish();
+      for (const solid of placeholderSolids) solid.building = placeholderGroup;
+      solids.push(...placeholderSolids);
       placeholderGroup.userData.building = true;
       const sign = campusSign(
         site.name + ' · 占位',
@@ -264,15 +289,24 @@ export function createCampusScene() {
       [-0.16, 3.56, 0.08, 0.96, 0.64, 0.88],
     ];
     for (const [j, [cx, cy, cz, w, h, d]] of canopy.entries()) {
+      const canopyBox = {
+        x: x + cx! * size,
+        y: cy! * size,
+        z: z + cz! * size,
+        width: w! * size,
+        height: h! * size,
+        depth: d! * size,
+      };
       trees.box(
-        w! * size,
-        h! * size,
-        d! * size,
-        x + cx! * size,
-        cy! * size,
-        z + cz! * size,
+        canopyBox.width,
+        canopyBox.height,
+        canopyBox.depth,
+        canopyBox.x,
+        canopyBox.y,
+        canopyBox.z,
         leaves[(index + j) % 4]!,
       );
+      cameraObstacles.push(canopyBox);
     }
   }
   lawns.forEach((rect, index) => {
@@ -311,5 +345,5 @@ export function createCampusScene() {
       );
   }
   group.add(finish(), trees.finish());
-  return { group, solids, location };
+  return { group, solids, cameraObstacles, location };
 }

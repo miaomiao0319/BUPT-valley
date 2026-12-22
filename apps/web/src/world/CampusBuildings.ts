@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createBlockMesh, paint, pixelPaint } from './BlockMesh';
+import { type CameraBox } from './CameraAssist';
 import { type BuildingKind } from './CampusLayout';
 
 type Exterior = Exclude<BuildingKind, 'teaching'>;
@@ -69,6 +70,29 @@ export function createExterior(
 ) {
   const { box, finish } = createBlockMesh();
   const collision: Collision[] = [];
+  const cameraObstacles: CameraBox[] = [];
+  const cameraBox = (
+    width: number,
+    height: number,
+    depth: number,
+    x: number,
+    y: number,
+    z: number,
+  ) => {
+    cameraObstacles.push({ x, y, z, width, height, depth });
+  };
+  const canopy = (
+    width: number,
+    height: number,
+    depth: number,
+    x: number,
+    y: number,
+    z: number,
+    surface: Surface,
+  ) => {
+    box(width, height, depth, x, y, z, surface);
+    cameraBox(width, height, depth, x, y, z);
+  };
   const windows = (
     x: number,
     y: number,
@@ -244,6 +268,8 @@ export function createExterior(
     const n = Math.max(2, Math.ceil(width / 1.35));
     for (let i = 0; i <= n; i++)
       box(0.052, 0.86, 0.07, x + width * (i / n - 0.5), y + 0.43, z, m.sash);
+    // Balcony and gallery rails are not player colliders, but the camera boom should not slice them.
+    cameraBox(width, 0.86, 0.12, x, y + 0.43, z);
   }
 
   let signX = 0;
@@ -258,18 +284,21 @@ export function createExterior(
       const hall = volume(w * 0.19, -d * 0.11, w * 0.58, d * 0.58, front, 1, 3.4, m.gray, 'solid');
       const lobbyX = w * 0.3;
       glazing(lobbyX, d * 0.203, 1.39, w * 0.19, 2.62, 3);
-      for (const x of [w * 0.255, w * 0.475]) box(0.49, 3, 0.52, x, 1.52, d * 0.419, m.gray);
+      for (const x of [w * 0.255, w * 0.475]) {
+        box(0.49, 3, 0.52, x, 1.52, d * 0.419, m.gray);
+        cameraBox(0.49, 3, 0.52, x, 1.52, d * 0.419);
+      }
       volume(-w * 0.37, -d * 0.18, w * 0.25, d * 0.57, 0, 3, 3, m.gray, 'wide');
       glazing(-w * 0.375, d * 0.109, 4.53, w * 0.095, 8.61, 2);
 
       glazing(w * 0.19, d * 0.18 + 0.045, front + 1.7, w * 0.49, 2.9, 10);
       box(w * 0.63, 0.36, d * 0.63, w * 0.19, hall + 0.37, -d * 0.11, m.concrete);
       rail(-w * 0.12, d * 0.468, front, w * 0.71, true);
-      box(w * 0.24, 0.24, d * 0.29, w * 0.365, 3.02, d * 0.31, m.concrete);
+      canopy(w * 0.24, 0.24, d * 0.29, w * 0.365, 3.02, d * 0.31, m.concrete);
       rail(w * 0.365, d * 0.461, 3.17, w * 0.24, true);
       box(w * 0.175, 2.61, 0.19, -w * 0.18, 1.85, d * 0.489, m.gray);
       glazing(-w * 0.18, d * 0.493 + 0.13, 1.82, w * 0.146, 2.31, 4);
-      box(w * 0.214, 0.24, 0.82, -w * 0.18, 3.01, d * 0.495, m.concrete);
+      canopy(w * 0.214, 0.24, 0.82, -w * 0.18, 3.01, d * 0.495, m.concrete);
       steps(-w * 0.18, d * 0.498, w * 0.24, 0.55, 1.35, 4);
       signX = -w * 0.12;
       signZ = d * 0.485;
@@ -281,7 +310,7 @@ export function createExterior(
       for (let i = 1; i <= 3; i++) {
         const height = i * 2.88;
         const projection = i === 3 ? 0.95 : 0.81;
-        box(w * projection, 0.36, d * 0.29, -w * 0.064, height, d * 0.338, m.concrete);
+        canopy(w * projection, 0.36, d * 0.29, -w * 0.064, height, d * 0.338, m.concrete);
         if (i < 3) rail(-w * 0.064, d * 0.483, height + 0.2, w * 0.8, false);
       }
       const upper = volume(
@@ -295,8 +324,11 @@ export function createExterior(
         m.brick,
         'wide',
       );
-      box(w * 0.92, 0.33, d * 0.85, -w * 0.07, upper + 0.32, -d * 0.04, m.concrete);
-      for (const x of [-w * 0.4, w * 0.14]) box(0.36, 5.79, 0.39, x, 2.89, d * 0.42, m.stone);
+      canopy(w * 0.92, 0.33, d * 0.85, -w * 0.07, upper + 0.32, -d * 0.04, m.concrete);
+      for (const x of [-w * 0.4, w * 0.14]) {
+        box(0.36, 5.79, 0.39, x, 2.89, d * 0.42, m.stone);
+        cameraBox(0.36, 5.79, 0.39, x, 2.89, d * 0.42);
+      }
       steps(w * 0.3, d * 0.16, w * 0.2, 2.85, d * 0.32, 16);
       box(w * 0.31, 0.67, 0.18, -w * 0.1, 5.96, d * 0.478, m.brick);
       signX = -w * 0.1;
@@ -316,8 +348,11 @@ export function createExterior(
         const x = w * (0.13 + j * 0.054);
         windows(x, 6.86, d * 0.283, w * 0.032, 2.75, 'front');
       }
-      for (const x of [w * 0.2, w * 0.4]) box(0.41, 2.74, 0.43, x, 1.37, d * 0.25, m.stone);
-      box(w * 0.59, 0.25, d * 0.88, -w * 0.22, 5.42, d * 0.01, m.concrete);
+      for (const x of [w * 0.2, w * 0.4]) {
+        box(0.41, 2.74, 0.43, x, 1.37, d * 0.25, m.stone);
+        cameraBox(0.41, 2.74, 0.43, x, 1.37, d * 0.25);
+      }
+      canopy(w * 0.59, 0.25, d * 0.88, -w * 0.22, 5.42, d * 0.01, m.concrete);
       signX = -w * 0.19;
       for (let i = 0; i < 4; i++) {
         const x = w * (-0.38 + i * 0.1);
@@ -333,8 +368,11 @@ export function createExterior(
       glazing(-w * 0.065, d * 0.287, 4.94, w * 0.16, 9.41, 4);
       for (let i = 0; i < 6; i++)
         windows(w * (0.11 + i * 0.053), 6.05 - i * 0.16, d * 0.286, 0.27, 3.5, 'front');
-      box(w * 0.67, 0.24, d * 0.24, w * 0.035, 2.96, d * 0.37, m.stone);
-      for (const x of [-w * 0.27, w * 0.31]) box(0.38, 2.96, 0.4, x, 1.48, d * 0.458, m.stone);
+      canopy(w * 0.67, 0.24, d * 0.24, w * 0.035, 2.96, d * 0.37, m.stone);
+      for (const x of [-w * 0.27, w * 0.31]) {
+        box(0.38, 2.96, 0.4, x, 1.48, d * 0.458, m.stone);
+        cameraBox(0.38, 2.96, 0.4, x, 1.48, d * 0.458);
+      }
       steps(w * 0.18, d * 0.482, w * 0.13, 0.66, 1.6, 4);
       rail(w * 0.035, d * 0.487, 3.08, w * 0.66, false);
       signX = w * 0.235;
@@ -361,7 +399,7 @@ export function createExterior(
       }
       box(w * 0.16, 2.26, 0.24, -w * 0.24, 1.2, d * 0.453, m.ochre);
       glazing(-w * 0.24, d * 0.453 + 0.13, 1.08, w * 0.104, 1.85, 2);
-      box(w * 0.19, 0.22, 0.85, -w * 0.24, 2.48, d * 0.453, m.stone);
+      canopy(w * 0.19, 0.22, 0.85, -w * 0.24, 2.48, d * 0.453, m.stone);
       signX = -w * 0.24;
       signZ = d * 0.453 + 0.402;
       signY = 2.8;
@@ -373,7 +411,7 @@ export function createExterior(
       volume(w * 0.195, -d * 0.25, w * 0.61, d * 0.47, 0, 4, 3.05, m.brick, 'wide');
       const span = w * 0.6;
       const center = w * 0.19;
-      box(span, 0.91, d * 0.5, center, 12.39, d * 0.225, m.brick);
+      canopy(span, 0.91, d * 0.5, center, 12.39, d * 0.225, m.brick);
       box(span + 0.09, 0.14, d * 0.506, center, 12.89, d * 0.225, m.concrete);
       for (let i = 0; i <= 5; i++) {
         box(
@@ -385,6 +423,7 @@ export function createExterior(
           d * 0.462,
           i < 2 ? m.stone : m.brick,
         );
+        cameraBox(0.64, 11.98, 0.68, center + span * (i / 5 - 0.5), 6.0, d * 0.462);
       }
       // Tall glazing belongs in the eastern wall. The front remains an open portico.
       const endX = w * 0.489;
@@ -409,11 +448,13 @@ export function createExterior(
     }
     case 'design': {
       volume(0, -0.42, w * 0.93, d * 0.87, 0, 5, 2.68, m.brick, 'wide');
-      for (const side of [-1, 1])
+      for (const side of [-1, 1]) {
         box(w * 0.125, 13.7, 0.71, side * w * 0.448, 6.84, d * 0.414, m.stone);
+        cameraBox(w * 0.125, 13.7, 0.71, side * w * 0.448, 6.84, d * 0.414);
+      }
       box(w * 0.99, 0.52, 0.69, 0, 13.53, d * 0.415, m.stone);
       glazing(-w * 0.13, d * 0.427, 1.43, w * 0.45, 2.56, 6);
-      box(w * 0.53, 0.26, 1.75, -w * 0.14, 2.86, d * 0.44, m.black);
+      canopy(w * 0.53, 0.26, 1.75, -w * 0.14, 2.86, d * 0.44, m.black);
       steps(-w * 0.14, d * 0.48, w * 0.47, 0.42, 1.15, 3);
       signZ = d * 0.415 + 0.368;
       signY = 13.45;
@@ -423,6 +464,7 @@ export function createExterior(
       volume(0, 0, w * 0.99, d * 0.99, 0, 4, 2.77, m.gray, 'wide');
       glazing(0, d * 0.502, 5.75, w * 0.2, 9.79, 3);
       box(w * 0.3, 2.8, 0.36, 0, 1.4, d * 0.508, m.stone);
+      cameraBox(w * 0.3, 2.8, 0.36, 0, 1.4, d * 0.508);
       glazing(0, d * 0.532, 1.26, w * 0.23, 2.42, 3);
       signZ = d * 0.545;
       signY = 2.71;
@@ -437,5 +479,5 @@ export function createExterior(
     sign.position.set(signX, signY, signZ + 0.03);
     group.add(sign);
   }
-  return { group, collision };
+  return { group, collision, cameraObstacles };
 }
