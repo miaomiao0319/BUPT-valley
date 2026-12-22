@@ -28,7 +28,12 @@ function createMockWorld(overrides: Partial<MockWorld> = {}): MockWorld {
     enterDormRoom: vi.fn(() => false),
     setDormPhase: vi.fn(),
     exitDormRoom: vi.fn(),
+    getCameraYaw: vi.fn(() => 0),
+    enterCanteen: vi.fn(() => false),
+    exitCanteen: vi.fn(),
     setPlayerOutfit: vi.fn(),
+    setPlayerBaseModel: vi.fn(),
+    setTimeOfDay: vi.fn(),
     ...overrides,
   };
 }

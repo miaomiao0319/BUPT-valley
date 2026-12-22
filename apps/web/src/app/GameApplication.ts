@@ -128,6 +128,22 @@ export class GameApplication {
       this.dormExitListeners.delete(listener);
     };
   };
+  private canteenActive = false;
+  private canteenEnterListeners = new Set<(canteenId: string) => void>();
+  private canteenExitListeners = new Set<(canteenId: string) => void>();
+  readonly onCanteenEnterRequested = (listener: (canteenId: string) => void) => {
+    this.canteenEnterListeners.add(listener);
+    return () => {
+      this.canteenEnterListeners.delete(listener);
+    };
+  };
+  readonly onCanteenExitRequested = (listener: (canteenId: string) => void) => {
+    this.canteenExitListeners.add(listener);
+    return () => {
+      this.canteenExitListeners.delete(listener);
+    };
+  };
+  readonly isCanteenActive = () => this.canteenActive;
   setMapOpen(open: boolean) {
     if (this.disposed) return;
     this.mapOpen = open;
@@ -148,14 +164,17 @@ export class GameApplication {
       !this.focusPaused &&
       !this.mapOpen &&
       !this.dormRoomActive &&
+      !this.canteenActive &&
       this.photoPetId === null;
     const dormWalkEnabled =
       this.dormRoomActive &&
       this.dormPhase === 'morning-roam' &&
       !this.focusPaused &&
       !this.mapOpen;
-    this.input.setEnabled(worldEnabled || dormWalkEnabled);
-    this.world?.setEnabled(worldEnabled);
+    const canteenWalkEnabled =
+      this.canteenActive && this.getMode() === 'EXPLORING' && !this.focusPaused && !this.mapOpen;
+    this.input.setEnabled(worldEnabled || dormWalkEnabled || canteenWalkEnabled);
+    this.world?.setEnabled(worldEnabled || canteenWalkEnabled);
   }
   private pauseForFocusLoss = () => {
     if (this.disposed || this.focusPaused) return;
@@ -226,6 +245,12 @@ export class GameApplication {
         onDormExitDoor: (dormId) => {
           for (const listener of [...this.dormExitListeners]) listener(dormId);
         },
+        onCanteenEnterDoor: (canteenId) => {
+          for (const listener of [...this.canteenEnterListeners]) listener(canteenId);
+        },
+        onCanteenExitDoor: (canteenId) => {
+          for (const listener of [...this.canteenExitListeners]) listener(canteenId);
+        },
       });
       if (this.disposed) {
         world.dispose();
@@ -237,10 +262,20 @@ export class GameApplication {
         this.pendingFollowSync = null;
         world.setFollowingPet?.(pending.petId, pending.options);
       }
+      if (this.pendingBaseModelId) {
+        const modelId = this.pendingBaseModelId;
+        this.pendingBaseModelId = null;
+        world.setPlayerBaseModel?.(modelId);
+      }
       if (this.pendingOutfit) {
         const outfit = this.pendingOutfit;
         this.pendingOutfit = null;
         world.setPlayerOutfit?.(outfit.jacketHex, outfit.trimHex);
+      }
+      if (this.pendingTimeOfDay !== null) {
+        const minute = this.pendingTimeOfDay;
+        this.pendingTimeOfDay = null;
+        world.setTimeOfDay?.(minute);
       }
       this.updateLocation();
       this.syncWorldEnabled();
@@ -319,6 +354,27 @@ export class GameApplication {
     this.updateLocation();
     this.syncWorldEnabled();
   }
+  enterCanteen(canteenId = 'student'): boolean {
+    if (this.disposed || !this.world?.enterCanteen) return false;
+    if (this.photoPetId !== null) this.exitPhotoMode();
+    const entered = this.world.enterCanteen(canteenId);
+    if (!entered) return false;
+    this.canteenActive = true;
+    this.previousTime = undefined;
+    this.syncWorldEnabled();
+    return true;
+  }
+  exitCanteen(canteenId?: string) {
+    if (!this.canteenActive) return;
+    this.canteenActive = false;
+    this.world?.exitCanteen?.(canteenId);
+    this.previousTime = undefined;
+    this.updateLocation();
+    this.syncWorldEnabled();
+  }
+  getCameraYaw(): number {
+    return this.world?.getCameraYaw?.() ?? 0;
+  }
   enterPhotoMode(petId: PetId): boolean {
     if (this.disposed || this.focusPaused || this.mapOpen || this.getMode() !== 'EXPLORING')
       return false;
@@ -340,6 +396,15 @@ export class GameApplication {
     this.syncWorldEnabled();
     for (const listener of [...this.photoListeners]) listener();
   }
+  private pendingBaseModelId: string | null = null;
+  setPlayerBaseModel(modelId: string) {
+    if (this.disposed) return;
+    if (this.world?.setPlayerBaseModel) {
+      this.world.setPlayerBaseModel(modelId);
+    } else {
+      this.pendingBaseModelId = modelId;
+    }
+  }
   private pendingOutfit: { jacketHex: string; trimHex?: string } | null = null;
   setPlayerOutfit(jacketHex: string, trimHex?: string) {
     if (this.disposed) return;
@@ -347,6 +412,15 @@ export class GameApplication {
       this.world.setPlayerOutfit(jacketHex, trimHex);
     } else {
       this.pendingOutfit = { jacketHex, ...(trimHex ? { trimHex } : {}) };
+    }
+  }
+  private pendingTimeOfDay: number | null = null;
+  setTimeOfDay(minuteOfDay: number) {
+    if (this.disposed) return;
+    if (this.world?.setTimeOfDay) {
+      this.world.setTimeOfDay(minuteOfDay);
+    } else {
+      this.pendingTimeOfDay = minuteOfDay;
     }
   }
   setMode(mode: GameMode): boolean {

@@ -547,7 +547,11 @@ export function SavePanel({
 
 export type ChallengeInvitation = {
   courseName: string;
-  game: { kind: '2048'; targetTile: number } | { kind: 'runner'; durationSeconds: number };
+  game:
+    | { kind: '2048'; targetTile: number }
+    | { kind: 'runner'; durationSeconds: number }
+    | { kind: 'snake'; targetScore: number }
+    | { kind: 'word-whack'; durationSeconds: number; targetScore: number };
 };
 export type ChallengeAcceptance =
   'started' | 'checkpoint-failed' | 'checkpoint-conflict' | 'checkpoint-unconfirmed';
@@ -628,14 +632,33 @@ export function ChallengeInvite({
   return (
     <Dialog title="课堂挑战" onClose={disabled ? undefined : () => choose(onDecline)}>
       <p>
-        {invitation.courseName} · {game.kind === '2048' ? '2048' : '火柴人跑酷'}
+        {invitation.courseName} ·{' '}
+        {game.kind === '2048'
+          ? '2048'
+          : game.kind === 'runner'
+            ? '火柴人跑酷'
+            : game.kind === 'snake'
+              ? '校园贪吃蛇'
+              : '英语单词消消乐'}
       </p>
       <p>
         {game.kind === '2048'
           ? `合成一个${game.targetTile}方块`
-          : `坚持${game.durationSeconds}秒而不碰撞障碍物`}
+          : game.kind === 'runner'
+            ? `坚持${game.durationSeconds}秒而不碰撞障碍物`
+            : game.kind === 'snake'
+              ? `清除 ${game.targetScore} 个病毒`
+              : `${game.durationSeconds}秒内获得 ${game.targetScore} 分及以上`}
       </p>
-      <p>{game.kind === '2048' ? '使用方向键移动方块。' : '按空格键跳跃。'}</p>
+      <p>
+        {game.kind === '2048'
+          ? '使用方向键移动方块。'
+          : game.kind === 'runner'
+            ? '按空格键跳跃。'
+            : game.kind === 'snake'
+              ? '使用方向键控制移动方向。'
+              : '点击匹配目标分类的英语单词。'}
+      </p>
       <div className="campus-actions">
         <button disabled={disabled} onClick={() => void accept()}>
           接受挑战

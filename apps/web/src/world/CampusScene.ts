@@ -13,6 +13,7 @@ import {
   type MapPoint,
   type Rect,
 } from './CampusLayout';
+import { createLibraryBuilding } from './LibraryBuilding';
 import { createTeachingBuilding } from './TeachingBuilding';
 
 export type CampusSolid = { x: number; z: number; width: number; depth: number; height: number };
@@ -138,6 +139,8 @@ export function createCampusScene() {
   }
 
   const teaching = createTeachingBuilding();
+  let canteenDoor: { x: number; z: number; exitX: number; exitZ: number; radius: number } | null =
+    null;
   const location = new Map<
     string,
     {
@@ -183,6 +186,24 @@ export function createCampusScene() {
       land([1241, 702, 1567, 962], 0.009, plaza);
       continue;
     }
+    if (site.kind === 'library') {
+      const library = createLibraryBuilding(total.width, total.depth);
+      library.group.position.set(total.x, 0, total.z);
+      library.group.rotation.y = theta;
+      library.group.userData.building = true;
+      group.add(library.group);
+      for (const v of library.collision) {
+        solids.push({
+          x: total.x + Math.cos(theta) * v.x + Math.sin(theta) * v.z,
+          z: total.z - Math.sin(theta) * v.x + Math.cos(theta) * v.z,
+          width: v.width,
+          depth: v.depth,
+          height: v.height,
+        });
+      }
+      land(bounds, 0.008, plaza);
+      continue;
+    }
     if (site.kind) {
       for (const [i, rect] of pts.entries()) {
         const p = area(rect);
@@ -198,6 +219,20 @@ export function createCampusScene() {
         model.group.rotation.y = theta;
         model.group.userData.building = true;
         group.add(model.group);
+        if (site.kind === 'student' && i === 0) {
+          const localW = sideways ? p.depth : p.width;
+          const localD = sideways ? p.width : p.depth;
+          const lx = -localW * 0.18;
+          const lzDoor = localD * 0.498 + 0.52;
+          const lzExit = localD * 0.498 + 2.65;
+          canteenDoor = {
+            x: p.x + Math.cos(theta) * lx + Math.sin(theta) * lzDoor,
+            z: p.z - Math.sin(theta) * lx + Math.cos(theta) * lzDoor,
+            exitX: p.x + Math.cos(theta) * lx + Math.sin(theta) * lzExit,
+            exitZ: p.z - Math.sin(theta) * lx + Math.cos(theta) * lzExit,
+            radius: 1.55,
+          };
+        }
         for (const v of model.collision) {
           solids.push({
             x: p.x + Math.cos(theta) * v.x + Math.sin(theta) * v.z,
@@ -281,11 +316,35 @@ export function createCampusScene() {
     for (let i = 0; i < count; i++)
       placeTree(p.x + ((i + 0.5) / count - 0.5) * p.width, p.z, i + index);
   });
+  const lampBulbMaterial = new THREE.MeshStandardMaterial({
+    color: 0xf6ebd2,
+    emissive: new THREE.Color(0xffc966),
+    emissiveIntensity: 0,
+    roughness: 0.3,
+    metalness: 0.05,
+  });
+  const lampPoolMaterial = new THREE.MeshBasicMaterial({
+    color: 0xffd27d,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+  });
+  const lampPoolGeometry = new THREE.CircleGeometry(2.8, 16);
+  lampPoolGeometry.rotateX(-Math.PI / 2);
+  const lampPoolGroup = new THREE.Group();
+  lampPoolGroup.visible = false;
+  const lampPositions: [number, number, number][] = [];
+
   for (let i = 0; i < 27; i++) {
     const x = main.x + (i / 26 - 0.5) * (main.width - 12);
     const z = main.z - main.depth / 2 - 1.1;
     box(0.17, 3.38, 0.17, x, 1.7, z, dark);
     box(0.8, 0.13, 0.31, x + 0.26, 3.34, z, lamp);
+    box(0.52, 0.06, 0.22, x + 0.36, 3.25, z, lampBulbMaterial);
+    lampPositions.push([x + 0.36, 3.2, z]);
+    const pool = new THREE.Mesh(lampPoolGeometry, lampPoolMaterial);
+    pool.position.set(x + 0.36, 0.058, z);
+    lampPoolGroup.add(pool);
   }
   // Planting around the library and east lake shore reads as a landscape buffer.
   for (let i = 0; i < 8; i++) {
@@ -310,6 +369,12 @@ export function createCampusScene() {
         bambooLeaves[(n + tier) % 3]!,
       );
   }
-  group.add(finish(), trees.finish());
-  return { group, solids, location };
+  group.add(finish(), trees.finish(), lampPoolGroup);
+  function setLampGlow(intensity: number) {
+    const clamped = Math.max(0, Math.min(1, intensity));
+    lampBulbMaterial.emissiveIntensity = clamped * 2.5;
+    lampPoolMaterial.opacity = clamped * 0.26;
+    lampPoolGroup.visible = clamped > 0.02;
+  }
+  return { group, solids, location, lampPositions, setLampGlow, canteenDoor };
 }

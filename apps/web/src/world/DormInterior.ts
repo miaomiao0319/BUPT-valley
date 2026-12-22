@@ -245,7 +245,13 @@ function createDoorPlaqueMaterial(roomNumber: string) {
  * Detailed 4-person BUPT Shahe dorm room interior with Stardew-Valley-inspired cozy wooden beds,
  * bright sunny balcony window, and walkable morning exploration up to the exit door.
  */
-export function createDormInteriorScene(): DormInteriorScene {
+export type PlayerAppearanceOptions = {
+  baseModelId?: string;
+  jacketHex?: string;
+  trimHex?: string;
+};
+
+export function createDormInteriorScene(appearance?: PlayerAppearanceOptions): DormInteriorScene {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x162033);
 
@@ -588,8 +594,9 @@ export function createDormInteriorScene(): DormInteriorScene {
   sunbeam.visible = false;
   scene.add(sunbeam);
 
-  // Player character (reusing campus walker)
-  const walker = createCampusWalker();
+  // Player character (reusing campus walker with chosen model & outfit)
+  const walker = createCampusWalker(appearance?.baseModelId);
+  if (appearance?.jacketHex) walker.setOutfitColors(appearance.jacketHex, appearance.trimHex);
   scene.add(walker.group);
 
   let phase: DormScenePhase = 'night-bed';
