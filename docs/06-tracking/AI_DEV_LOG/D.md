@@ -1,5 +1,12 @@
 # D · AI 辅助开发记录
 
+## V1 最终联调 · D-FINAL-01 至 D-FINAL-06
+
+- 原 D-llf 从 `ea0fd7f` 快进到 `4d5db1d`。保留两份 stash。调整范围是 D 的小游戏、UI 接口、预览和测试；A/B/C 接入清单见 Handoff。
+- 规则以 P1_RULES 和 wordScore 为准。四游戏走同一 MiniGameManager/Host 生命周期，正式配置经 initializeFormal 注入。英语命中轨迹保留在 D 输出的可选字段，B 消费正式分数和身份字段。补齐挑战邀请和正式点名、成绩、衣柜展示的兼容性。
+- 锁定依赖 npm ci 通过。全量复跑 Web 239/239、Server 16/16，B 独立业务 129/129。首轮并行检查时有一条 A 宠物用例超时，单独完整复跑通过。前后端类型检查、Lint、Prettier、Build、Shared Docs、PR Docs、Contract Changes 和 Git 工作区/暂存区空白检查通过；构建保留已有的大分块警告。PR Docs 和 Contract Changes 以 HEAD 与 origin/main 的提交差异为范围，未提交文件另用 Git 差异和实际测试核对。
+- 练习入口为 `http://127.0.0.1:5261/src/minigames/p1-preview.html`。真实主 App 的 createP1Gameplay 切换与存档联调、浏览器人工试玩待完成。
+
 ## 第三、四批 GPT 复审收尾
 
 - GPT 独立复跑上一版校园 UI 相关测试 58 项通过，并复现了核实成功的一次性操作在后续失败后重新开放的问题。D 将匹配当前会话和请求的成功核实纳入完成历史。两条回归覆盖一次性操作保持锁定及可重复操作仍可用。
