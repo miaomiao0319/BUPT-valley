@@ -247,3 +247,7 @@
 - GPT 在隔离环境独立复跑本轮新增测试：15/15 通过。
 - typecheck、format:check、build 和工作区 Git 空白检查通过。Lint 初次检查发现一个未使用类型导入。
 - 正式 App 接入与真实云存档联调仍待完成，独立 Mock 不作为正式系统验收证据。
+
+## 2026-12-22 · 协助 A PR #23 合并冲突
+
+在上传的 A a0bdb26、main 827ceb4 和公共基线 28ab3d3 上复现三方合并冲突 settlement.ts、snapshot.ts。兼容保留 v2 旧出勤记录与 B 正式 v3 规则，处理自动合并 gameplay.ts 的课程索引和签到窗口，隔离旧适配命令。新增 merge-compat.node-test.mjs（2/2）。Web 229/229、原 B 127/127，类型检查、Lint、格式、Build 通过；Server 15/16（缓存依赖缺 Swagger UI，待 npm ci 复验）。未推送、未合并远程、未浏览器试玩。

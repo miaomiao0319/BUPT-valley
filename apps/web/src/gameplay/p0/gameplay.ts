@@ -40,11 +40,22 @@ import {
   type Timetable,
 } from './model.js';
 import { prepareRecovery, validateSnapshot } from './snapshot.js';
-import { makeSemesterResult, rewardFor, sameResult, validMiniGameResult } from './settlement.js';
+import {
+  validCampus,
+  attendanceInfo,
+  campusCommands,
+  campusTimetable,
+  freshCampus,
+} from './campus.js';
+import {
+  gameDuration,
+  makeSemesterResult,
+  rewardFor,
+  sameResult,
+  validMiniGameResult,
+} from './settlement.js';
 import { createMemoryStore, type Listener, type StoreFactory } from './store.js';
 import {
-  checkInEnd,
-  checkInStart,
   defaultTimetable,
   isText,
   planCourses,
@@ -73,7 +84,7 @@ function expireClasses(state: State, all = false) {
       all ||
       session.day < state.clock.day ||
       (session.day === state.clock.day &&
-        state.clock.minuteOfDay >= checkInEnd(session, state.rules))
+        state.clock.minuteOfDay >= attendanceInfo(state, session.sessionId)!.end)
     ) {
       record.attendance = 'absent';
       if (record.selected) record.challengeStatus = 'missed';
@@ -164,9 +175,43 @@ function createState(config: NewGameConfig, id: () => string): Result<State> {
  * browser clock or save repository imports. App coordinates durable checkpoints.
  */
 export function createGameplay(config: NewGameConfig = {}, options: Options = {}) {
+  const engine = createEngine(config, options, false);
+  if (!engine.ok) return engine;
+  const g = engine.data;
+  return ok(
+    Object.freeze({
+      ...g,
+      commands: Object.freeze({
+        ...g.commands,
+        acceptChallenge: (id: string) => {
+          const r = g.commands.acceptChallenge(id);
+          if (!r.ok) return r;
+          const gameId = r.data.gameId;
+          if (gameId !== 'runner' && gameId !== '2048') return fail('P1_DISABLED');
+          return ok(Object.freeze({ ...r.data, gameId }));
+        },
+      }),
+    }),
+  );
+}
+export function createP1Gameplay(config: NewGameConfig = {}, options: Options = {}) {
+  return createEngine(
+    { ...config, timetable: config.timetable ?? campusTimetable() },
+    options,
+    true,
+  );
+}
+function createEngine(config: NewGameConfig, options: Options, p1: boolean) {
+  const allowed = (t: Timetable) =>
+    p1 || t.names.every((n) => n.courseId === 'math' || n.courseId === 'pe');
   const id = options.idFactory ?? (() => crypto.randomUUID());
   const initial = createState(config, id);
   if (!initial.ok) return initial;
+  if (!allowed(initial.data.courses.timetable)) return fail('P1_DISABLED');
+  if (p1) {
+    initial.data.modelVersion = 3;
+    initial.data.campus = freshCampus();
+  }
   const store = (options.storeFactory ?? createMemoryStore)(deepFreeze(initial.data));
   const eventListeners = new Set<(event: SnapshotEvent) => void>();
   const safeObserver = (fn: () => void) => {
@@ -268,6 +313,9 @@ export function createGameplay(config: NewGameConfig = {}, options: Options = {}
     }
     const valid = validateTimetable(table);
     if (!valid.ok) return valid;
+    if (!allowed(valid.data)) return fail('P1_DISABLED');
+    if (state.campus?.randomCalls === false) state.campus.randomCalls = true;
+    if (state.campus?.leave) return fail('TIMETABLE_LOCKED');
     state.courses = planCourses(valid.data, state.random.seed, state.semester.semesterNumber);
     publish(state);
     return ok(reader.getState().courses.warnings);
@@ -287,12 +335,7 @@ export function createGameplay(config: NewGameConfig = {}, options: Options = {}
     const record = state.courses.records.find((r) => r.sessionId === sessionId);
     if (!session || !record) return fail('UNKNOWN_SESSION');
     if (!atLocation(context, session.locationId)) return fail('WRONG_LOCATION');
-    if (
-      record.attendance !== 'pending' ||
-      session.day !== state.clock.day ||
-      state.clock.minuteOfDay < checkInStart(session) ||
-      state.clock.minuteOfDay >= checkInEnd(session, state.rules)
-    ) {
+    if (!attendanceInfo(state, sessionId)?.open) {
       return fail('ATTENDANCE_CLOSED');
     }
     const tx = applyResourceAction(state.resources, 'courseAttendance');
@@ -352,7 +395,7 @@ export function createGameplay(config: NewGameConfig = {}, options: Options = {}
       kind: 'regular',
       difficulty: 1,
       randomSeed: random.value,
-      durationSeconds: gameId === '2048' ? null : state.rules.runnerDurationSeconds,
+      durationSeconds: gameDuration(gameId, state.rules.runnerDurationSeconds),
       target2048: state.rules.target2048,
       scoreRulesVersion: 1,
     };
@@ -503,6 +546,8 @@ export function createGameplay(config: NewGameConfig = {}, options: Options = {}
 
   /** Unified authoritative resource adjustment for P1 features (shop, cards, events, roll calls). */
   function adjustResources(delta: ResourceDelta) {
+    // The formal P1 engine uses B’s campus commands, not the legacy App adapters.
+    if (p1) return fail('LEGACY_COMMAND_DISABLED');
     const check = active();
     if (!check.ok) return check;
     const state = check.data;
@@ -514,7 +559,7 @@ export function createGameplay(config: NewGameConfig = {}, options: Options = {}
   }
 
   function recomputeCourseKnowledge(state: State) {
-    const knowledge = { math: 0, pe: 0 };
+    const knowledge = { math: 0, pe: 0, computer: 0, english: 0 };
     for (const [i, session] of state.courses.timetable.sessions.entries()) {
       const r = state.courses.records[i]!;
       if (r.attendance !== 'attended') continue;
@@ -536,6 +581,8 @@ export function createGameplay(config: NewGameConfig = {}, options: Options = {}
 
   /** Authoritatively convert an expired absent session into attended via makeup card. */
   function correctAbsence(sessionId: string, expBonus = 0) {
+    // The formal P1 engine uses B’s campus commands, not the legacy App adapters.
+    if (p1) return fail('LEGACY_COMMAND_DISABLED');
     const check = active();
     if (!check.ok) return check;
     const state = check.data;
@@ -561,6 +608,8 @@ export function createGameplay(config: NewGameConfig = {}, options: Options = {}
 
   /** Authoritatively mark an upcoming pending session as excused via leave slip. */
   function excuseAbsence(sessionId: string) {
+    // The formal P1 engine uses B’s campus commands, not the legacy App adapters.
+    if (p1) return fail('LEGACY_COMMAND_DISABLED');
     const check = active();
     if (!check.ok) return check;
     const state = check.data;
@@ -572,7 +621,7 @@ export function createGameplay(config: NewGameConfig = {}, options: Options = {}
     const expired =
       session.day < state.clock.day ||
       (session.day === state.clock.day &&
-        state.clock.minuteOfDay >= checkInEnd(session, state.rules));
+        state.clock.minuteOfDay >= attendanceInfo(state, sessionId)!.end);
     if (expired) return fail('SESSION_EXPIRED');
     record.attendance = 'excused';
     record.challengeStatus = record.selected ? 'skipped' : 'none';
@@ -662,8 +711,13 @@ export function createGameplay(config: NewGameConfig = {}, options: Options = {}
     if (state.semester.status !== 'completed' || !state.semester.result)
       return fail('SEMESTER_NOT_COMPLETED');
     if (state.semester.semesterNumber >= 500) return fail('SEMESTER_LIMIT');
-    const table = validateTimetable(timetable ?? state.courses.timetable);
+    const table = validateTimetable(
+      timetable ??
+        (state.campus?.randomCalls === false ? campusTimetable() : state.courses.timetable),
+    );
     if (!table.ok) return table;
+    if (!allowed(table.data)) return fail('P1_DISABLED');
+    if (p1) state.campus = freshCampus();
     let semesterId: string;
     try {
       semesterId = id();
@@ -702,8 +756,15 @@ export function createGameplay(config: NewGameConfig = {}, options: Options = {}
     if (!exclusiveOwnership) return fail('SAVE_OWNERSHIP_REQUIRED');
     const prepared = prepareRecovery(input);
     if (!prepared.ok) return prepared;
+    if (!p1 && prepared.data.modelVersion === 3) return fail('P1_DISABLED');
+    const restored = mutable(prepared.data);
+    if (p1 && restored.modelVersion === 2) {
+      restored.modelVersion = 3;
+      restored.campus = freshCampus(false);
+      if (!validCampus(restored)) return fail('INVALID_CAMPUS');
+    }
     confirmedChallengeId = null;
-    publish(mutable(prepared.data));
+    publish(restored);
     return ok(reader.getState());
   }
 
@@ -721,6 +782,7 @@ export function createGameplay(config: NewGameConfig = {}, options: Options = {}
         };
       },
       commands: Object.freeze({
+        ...campusCommands(active, publish),
         petAction,
         editTimetable,
         checkIn,

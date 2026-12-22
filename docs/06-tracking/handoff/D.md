@@ -204,3 +204,10 @@ D-P0-07 独立实现及验收完成，等待 PR 审核。正式共享契约适�
 - App 正式接入时应传入会话标识 sessionKey，并持有真实同步待核实任务、账号作用域及持久化请求状态。
 - 两个预览入口分别为 /src/minigames/p1-preview.html 和 /src/ui/account-cloud-preview.html。
 - 账号与云存档暂采用独立 Mock。正式认证、账号隔离、同步及四门课小游戏接入仍待 A/B/C/D 联调。
+
+## 2026-12-22 · PR #23 A/B 合并兼容复核（D 协助）
+
+- 固定输入：A PR head a0bdb26b2c340277a78df49a38432cfd14148abe，main 827ceb40c180c739154bbec89ded5ef687890427；共同基线 28ab3d3。独立快照三方合并，未向远程提交。
+- 保留 B modelVersion 3 的正式四课、随机签到、补签/请假及事件衣橱规则；原 A App 仍走 createGameplay（v2），保留其旧补签/请假结算。迁移旧学期保留原 excused 记录及出勤统计，新 P1 学期使用 campus.leave / campus.makeup。正式 P1 禁用旧 App 资源/出勤适配命令，避免绕开正式规则。四课知识索引兼容编译；旧请假窗口改走 attendanceInfo。
+- 验证：Web 229/229，B 原业务 127/127，新增迁移与正式规则隔离 2/2；前后端 typecheck、lint、format、build 通过。Server 15/16，Swagger 静态资源测试因复用依赖缺 swagger-ui-dist 暂未通过（需完整安装后复验）。未做真实浏览器验收。
+- 尚待 A/B/D 正式四课 App 集成：当前不能切换 createP1Gameplay 而不替换旧 UI 命令、签到窗口及小游戏规则；旧 P1 UI 扩展存档字段也需设计迁移。C 复验 v3 云存档。这里仅解决合并兼容，不声称 V1 整体验收完成。
