@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { SaveIndicator, type SaveView } from './CampusOverlays';
+import { AttendanceLine, type AttendanceNotice } from './CampusFeatures';
 import './campus.css';
 
 // Internal presentation data, not a frozen team contract.
@@ -50,11 +51,17 @@ export function CampusUI({
   saveFeedback,
   onPanelChange,
   onAction,
+  features,
 }: {
   data: CampusData;
   saveFeedback?: Pick<SaveView, 'status' | 'dirty'>;
   onPanelChange: (open: boolean) => void;
   onAction: (action: 'tasks' | 'menu') => void;
+  features?: {
+    notices: readonly AttendanceNotice[];
+    attendance: ReactNode;
+    onBoard: () => void;
+  };
 }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<'schedule' | 'progress'>('schedule');
@@ -79,6 +86,11 @@ export function CampusUI({
             {!saveFeedback && <> / 本地保存：{data.saveStatus}</>}
           </p>
           {saveFeedback && <SaveIndicator {...saveFeedback} />}
+          {features?.notices
+            .filter((notice) => notice.status === 'pending')
+            .map((notice) => (
+              <AttendanceLine key={notice.id} notice={notice} />
+            ))}
           <p>
             体力 {data.energy} · 饱腹 {data.hunger} · 邮币 {data.coins} · 校园经验 {data.experience}
           </p>
@@ -95,6 +107,7 @@ export function CampusUI({
           <Button onClick={() => panel(true)}>课程</Button>
           <Button onClick={() => onAction('tasks')}>任务</Button>
           <Button onClick={() => onAction('menu')}>菜单</Button>
+          {features && <Button onClick={features.onBoard}>公告板</Button>}
         </nav>
       </header>
       {open && (
@@ -128,6 +141,7 @@ export function CampusUI({
           </div>
           {tab === 'schedule' ? (
             <div>
+              {features?.attendance}
               {Array.from({ length: 7 }, (_, i) => i + 1).map((day) => (
                 <Card key={day}>
                   <strong>

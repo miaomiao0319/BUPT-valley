@@ -1,0 +1,41 @@
+.account-cloud-preview {
+  margin: 2rem auto;
+  max-width: 52rem;
+  padding: 0 1rem;
+  font:
+    1rem system-ui,
+    sans-serif;
+  color: #30473a;
+}
+.account-cloud-card {
+  margin-block: 1rem;
+  border: 1px solid #a5baa9;
+  border-radius: 0.8rem;
+  padding: 1rem;
+  background: #f7faf2;
+}
+.account-cloud-card form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: end;
+  margin-top: 1rem;
+}
+.account-cloud-card label {
+  display: grid;
+  gap: 0.25rem;
+}
+.account-cloud-card button,
+.account-cloud-preview > button {
+  margin: 0.2rem;
+  padding: 0.4rem 0.8rem;
+}
+.account-cloud-card article {
+  margin-top: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid #b5c7b4;
+  border-radius: 0.6rem;
+}
+.account-cloud-card article p {
+  margin-block: 0.4rem;
+}

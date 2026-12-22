@@ -47,7 +47,7 @@ export interface SaveView {
 }
 type SaveOperation = () => Promise<void> | void;
 
-function Dialog({
+export function Dialog({
   title,
   onClose,
   children,
