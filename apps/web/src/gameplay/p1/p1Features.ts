@@ -1,4 +1,5 @@
-import type { Snapshot } from '../p0';
+import { checkInEnd, type Snapshot } from '../p0';
+import type { ResourceDelta } from '../resources/resourceSystem';
 import { campusEvents, type Outfit } from '../../ui/CampusCollection';
 import type { Action, AttendanceNotice, BoardItem } from '../../ui/CampusFeatures';
 
@@ -81,13 +82,7 @@ export interface P1State {
   ownedOutfits: string[];
   equippedOutfitId: string;
   completedEvents: string[];
-  correctedSessionIds: string[];
-  excusedSessionIds: string[];
   rollCalls: RollCallRecord[];
-  bonusCoinsDelta: number;
-  bonusExpDelta: number;
-  bonusEnergyDelta: number;
-  bonusHungerDelta: number;
   eventsParticipated: number;
 }
 
@@ -102,13 +97,7 @@ export function createInitialP1State(initialOutfitId = 'uniform'): P1State {
     ownedOutfits: owned,
     equippedOutfitId: validInitial,
     completedEvents: [],
-    correctedSessionIds: [],
-    excusedSessionIds: [],
     rollCalls: [],
-    bonusCoinsDelta: 0,
-    bonusExpDelta: 0,
-    bonusEnergyDelta: 0,
-    bonusHungerDelta: 0,
     eventsParticipated: 0,
   };
 }
@@ -146,12 +135,6 @@ export function restoreP1State(raw: unknown): P1State {
     completedEvents: Array.isArray(r.completedEvents)
       ? r.completedEvents.filter((x): x is string => typeof x === 'string')
       : [],
-    correctedSessionIds: Array.isArray(r.correctedSessionIds)
-      ? r.correctedSessionIds.filter((x): x is string => typeof x === 'string')
-      : [],
-    excusedSessionIds: Array.isArray(r.excusedSessionIds)
-      ? r.excusedSessionIds.filter((x): x is string => typeof x === 'string')
-      : [],
     rollCalls: Array.isArray(r.rollCalls)
       ? r.rollCalls.filter(
           (rc): rc is RollCallRecord =>
@@ -164,23 +147,11 @@ export function restoreP1State(raw: unknown): P1State {
             (rc.status === 'pending' || rc.status === 'attended' || rc.status === 'expired'),
         )
       : [],
-    bonusCoinsDelta: typeof r.bonusCoinsDelta === 'number' ? r.bonusCoinsDelta : 0,
-    bonusExpDelta: typeof r.bonusExpDelta === 'number' ? r.bonusExpDelta : 0,
-    bonusEnergyDelta: typeof r.bonusEnergyDelta === 'number' ? r.bonusEnergyDelta : 0,
-    bonusHungerDelta: typeof r.bonusHungerDelta === 'number' ? r.bonusHungerDelta : 0,
     eventsParticipated:
       typeof r.eventsParticipated === 'number' && r.eventsParticipated >= 0
         ? r.eventsParticipated
         : 0,
   };
-}
-
-export function effectiveCoins(snapshot: Snapshot, p1: P1State): number {
-  return Math.max(0, snapshot.resources.coins + p1.bonusCoinsDelta);
-}
-
-export function effectiveCampusExp(snapshot: Snapshot, p1: P1State): number {
-  return Math.max(0, snapshot.resources.campusExp + p1.bonusExpDelta);
 }
 
 export function formatMinute(minute: number): string {
@@ -231,7 +202,7 @@ export function buildAttendanceView(
   corrections: Action[];
   leave: Action[];
 } {
-  const coins = effectiveCoins(snapshot, p1);
+  const coins = snapshot.resources.coins;
   const names = new Map(snapshot.courses.timetable.names.map((n) => [n.courseId, n.name]));
   const notices: AttendanceNotice[] = p1.rollCalls
     .filter((rc) => rc.day === snapshot.clock.day)
@@ -260,11 +231,7 @@ export function buildAttendanceView(
     const record = snapshot.courses.records[index];
     if (!record) continue;
     const courseName = names.get(session.courseId) ?? session.courseId;
-    if (
-      record.attendance === 'absent' &&
-      !p1.correctedSessionIds.includes(session.sessionId) &&
-      !p1.excusedSessionIds.includes(session.sessionId)
-    ) {
+    if (record.attendance === 'absent') {
       corrections.push({
         id: `correct:${session.sessionId}`,
         label: `补签 · 第${session.day}天 ${courseName}`,
@@ -272,12 +239,11 @@ export function buildAttendanceView(
         ...(p1.makeupCards < 1 ? { reason: '补签卡不足' } : {}),
       });
     }
-    if (
-      record.attendance === 'pending' &&
-      !p1.excusedSessionIds.includes(session.sessionId) &&
-      (session.day > snapshot.clock.day ||
-        (session.day === snapshot.clock.day && session.startMinute >= snapshot.clock.minuteOfDay))
-    ) {
+    const notExpired =
+      session.day > snapshot.clock.day ||
+      (session.day === snapshot.clock.day &&
+        snapshot.clock.minuteOfDay < checkInEnd(session, snapshot.rules));
+    if (record.attendance === 'pending' && notExpired) {
       leave.push({
         id: `leave:${session.sessionId}`,
         label: `请假 · 第${session.day}天 ${courseName}`,
@@ -336,11 +302,16 @@ export function buildBoardItems(snapshot: Snapshot, p1: P1State): BoardItem[] {
   });
 }
 
+export type AttendanceMutation =
+  { kind: 'correct'; sessionId: string; expBonus: number } | { kind: 'excuse'; sessionId: string };
+
 export interface P1CommandOutcome {
   ok: boolean;
   message: string;
   nextState: P1State;
   equippedSpec?: OutfitSpec;
+  resourceDelta?: ResourceDelta;
+  attendanceMutation?: AttendanceMutation;
 }
 
 export function applyP1Command(
@@ -361,9 +332,9 @@ export function applyP1Command(
     return {
       ok: true,
       message: `已完成「${target.courseName}」随机点名签到，校园经验 +10。`,
+      resourceDelta: { campusExp: 10 },
       nextState: {
         ...p1,
-        bonusExpDelta: p1.bonusExpDelta + 10,
         rollCalls: p1.rollCalls.map((rc) =>
           rc.id === rcId ? { ...rc, status: 'attended' as const } : rc,
         ),
@@ -372,17 +343,16 @@ export function applyP1Command(
   }
 
   if (commandId === 'exchange:card') {
-    const coins = effectiveCoins(snapshot, p1);
-    if (coins < 25) {
+    if (snapshot.resources.coins < 25) {
       return { ok: false, message: '邮币不足，兑换补签卡需要 25 邮币。', nextState: p1 };
     }
     return {
       ok: true,
       message: '已兑换 1 张补签卡。',
+      resourceDelta: { coins: -25 },
       nextState: {
         ...p1,
         makeupCards: p1.makeupCards + 1,
-        bonusCoinsDelta: p1.bonusCoinsDelta - 25,
       },
     };
   }
@@ -392,17 +362,21 @@ export function applyP1Command(
     if (p1.makeupCards < 1) {
       return { ok: false, message: '补签卡不足。', nextState: p1 };
     }
-    if (p1.correctedSessionIds.includes(sessionId)) {
-      return { ok: false, message: '该课程已完成补签。', nextState: p1 };
+    const index = snapshot.courses.timetable.sessions.findIndex((s) => s.sessionId === sessionId);
+    if (index === -1) {
+      return { ok: false, message: '课程场次不存在，无法补签。', nextState: p1 };
+    }
+    const record = snapshot.courses.records[index];
+    if (!record || record.attendance !== 'absent') {
+      return { ok: false, message: '仅缺勤场次可使用补签卡。', nextState: p1 };
     }
     return {
       ok: true,
       message: '补签成功，已消除本次缺勤记录（经验 +5）。',
+      attendanceMutation: { kind: 'correct', sessionId, expBonus: 5 },
       nextState: {
         ...p1,
         makeupCards: p1.makeupCards - 1,
-        bonusExpDelta: p1.bonusExpDelta + 5,
-        correctedSessionIds: [...p1.correctedSessionIds, sessionId],
       },
     };
   }
@@ -412,16 +386,29 @@ export function applyP1Command(
     if (p1.leaveSlips < 1) {
       return { ok: false, message: '本学期请假条已用完。', nextState: p1 };
     }
-    if (p1.excusedSessionIds.includes(sessionId)) {
-      return { ok: false, message: '该节课程已办理请假。', nextState: p1 };
+    const index = snapshot.courses.timetable.sessions.findIndex((s) => s.sessionId === sessionId);
+    if (index === -1) {
+      return { ok: false, message: '课程场次不存在，无法请假。', nextState: p1 };
+    }
+    const session = snapshot.courses.timetable.sessions[index]!;
+    const record = snapshot.courses.records[index];
+    if (!record || record.attendance !== 'pending') {
+      return { ok: false, message: '仅未开始的待签到场次可办理请假。', nextState: p1 };
+    }
+    const expired =
+      session.day < snapshot.clock.day ||
+      (session.day === snapshot.clock.day &&
+        snapshot.clock.minuteOfDay >= checkInEnd(session, snapshot.rules));
+    if (expired) {
+      return { ok: false, message: '该课程场次已过签到窗口，无法请假。', nextState: p1 };
     }
     return {
       ok: true,
       message: '请假条已登记，该节课程将记为已请假。',
+      attendanceMutation: { kind: 'excuse', sessionId },
       nextState: {
         ...p1,
         leaveSlips: p1.leaveSlips - 1,
-        excusedSessionIds: [...p1.excusedSessionIds, sessionId],
       },
     };
   }
@@ -444,12 +431,11 @@ export function applyP1Command(
     return {
       ok: true,
       message: `已完成「${event.title}」，校园经验 +${expGain}，邮币 +${coinGain}。`,
+      resourceDelta: { coins: coinGain, campusExp: expGain },
       nextState: {
         ...p1,
         completedEvents: [...p1.completedEvents, key],
         eventsParticipated: p1.eventsParticipated + 1,
-        bonusExpDelta: p1.bonusExpDelta + expGain,
-        bonusCoinsDelta: p1.bonusCoinsDelta + coinGain,
       },
     };
   }
@@ -464,18 +450,17 @@ export function applyP1Command(
     if (!spec.isUnlocked(snapshot, p1)) {
       return { ok: false, message: `尚未解锁：${spec.condition}。`, nextState: p1 };
     }
-    const coins = effectiveCoins(snapshot, p1);
-    if (coins < spec.price) {
+    if (snapshot.resources.coins < spec.price) {
       return { ok: false, message: '邮币余额不足。', nextState: p1 };
     }
     return {
       ok: true,
       message: `已购买并装备「${spec.name}」！`,
+      resourceDelta: { coins: -spec.price },
       nextState: {
         ...p1,
         ownedOutfits: [...p1.ownedOutfits, outfitId],
         equippedOutfitId: outfitId,
-        bonusCoinsDelta: p1.bonusCoinsDelta - spec.price,
       },
       equippedSpec: spec,
     };
@@ -558,8 +543,8 @@ export function buildSemesterEvaluation(snapshot: Snapshot, p1: P1State) {
     {
       id: 'ach-honor',
       name: '满绩学霸',
-      condition: '单学期全部课程知识达到 100',
-      unlocked: snapshot.achievements.badges.some((b) => b.badgeId === 'semester:all-complete'),
+      condition: '任一课程知识达到 100',
+      unlocked: snapshot.courses.progress.some((p) => p.knowledge >= 100),
     },
   ];
 

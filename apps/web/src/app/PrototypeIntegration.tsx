@@ -32,8 +32,6 @@ import {
   buildOutfitView,
   buildSemesterEvaluation,
   createInitialP1State,
-  effectiveCampusExp,
-  effectiveCoins,
   findOutfitSpec,
   restoreP1State,
   syncRollCallsForClock,
@@ -1110,9 +1108,14 @@ export function PrototypeIntegration({
       ALREADY_FULL: '已经满了，无需重复操作',
       INSUFFICIENT_COINS: '邮币不足',
       INSUFFICIENT_ENERGY: '体力不足，请回宿舍睡觉',
+      INSUFFICIENT_HUNGER: '饥饿值不足，请先去食堂用餐',
       STALE_CLOCK: '时间已变化，请重新确认',
       WRONG_LOCATION: '请前往对应地点',
       DAILY_LIMIT: '今日已达上限',
+      SESSION_NOT_FOUND: '课程场次不存在',
+      NOT_ABSENT: '该课程并非缺勤状态，无法补签',
+      NOT_PENDING: '该课程非待签到状态，无法请假',
+      SESSION_EXPIRED: '该课程签到窗口已过，无法请假',
     };
     return messages[code] ?? '操作失败：' + code;
   }
@@ -1166,22 +1169,25 @@ export function PrototypeIntegration({
     name: names.get(session.courseId) ?? session.courseId,
     time: time(session.startMinute),
     place: session.locationId === 'teaching' ? '教学实验综合楼' : '学生活动中心',
-    attendance: p1.excusedSessionIds.includes(session.sessionId)
-      ? '已请假'
-      : p1.correctedSessionIds.includes(session.sessionId)
-        ? '已签到'
-        : ({ pending: '未签到', attended: '已签到', absent: '缺勤' } as const)[
-            snapshot.courses.records.find((record) => record.sessionId === session.sessionId)
-              ?.attendance ?? 'pending'
-          ],
+    attendance: (
+      {
+        pending: '未签到',
+        attended: '已签到',
+        absent: '缺勤',
+        excused: '已请假',
+      } as const
+    )[
+      snapshot.courses.records.find((record) => record.sessionId === session.sessionId)
+        ?.attendance ?? 'pending'
+    ],
   }));
   const next = courses.find(
     (course, i) =>
       course.day === snapshot.clock.day &&
       snapshot.courses.timetable.sessions[i]!.startMinute >= snapshot.clock.minuteOfDay,
   );
-  const currentCoins = effectiveCoins(snapshot, p1);
-  const currentExp = effectiveCampusExp(snapshot, p1);
+  const currentCoins = snapshot.resources.coins;
+  const currentExp = snapshot.resources.campusExp;
   const atTeachingBuilding =
     location?.businessLocationId === 'teaching' || location?.businessLocationId === 'activity';
 
@@ -1204,21 +1210,44 @@ export function PrototypeIntegration({
   }, [snapshot]);
 
   async function runP1Command(commandId: string): Promise<CommandResult> {
-    const outcome = applyP1Command(commandId, snapshot, p1Ref.current, atTeachingBuilding);
-    if (outcome.ok) {
-      p1Ref.current = outcome.nextState;
-      setP1(outcome.nextState);
-      if (outcome.equippedSpec) {
-        application.setPlayerOutfit?.(outcome.equippedSpec.color, outcome.equippedSpec.trimColor);
-      }
-      sound.play('reward');
-      setNotice(outcome.message);
-      setDirty(true);
-      if (!busyRef.current && slot.current.id) void autoSave();
-    } else {
+    const liveSnapshot = gameplay.getSnapshot();
+    const outcome = applyP1Command(commandId, liveSnapshot, p1Ref.current, atTeachingBuilding);
+    if (!outcome.ok) {
       sound.play('fail');
+      return { ok: false, message: outcome.message };
     }
-    return { ok: outcome.ok, message: outcome.message };
+    if (outcome.attendanceMutation) {
+      const mut = outcome.attendanceMutation;
+      const mutRes =
+        mut.kind === 'correct'
+          ? gameplay.commands.correctAbsence(mut.sessionId, mut.expBonus)
+          : gameplay.commands.excuseAbsence(mut.sessionId);
+      if (!mutRes.ok) {
+        const msg = lifeError(mutRes.error.code);
+        sound.play('fail');
+        setNotice(msg);
+        return { ok: false, message: msg };
+      }
+    }
+    if (outcome.resourceDelta) {
+      const deltaRes = gameplay.commands.adjustResources(outcome.resourceDelta);
+      if (!deltaRes.ok) {
+        const msg = lifeError(deltaRes.error.code);
+        sound.play('fail');
+        setNotice(msg);
+        return { ok: false, message: msg };
+      }
+    }
+    p1Ref.current = outcome.nextState;
+    setP1(outcome.nextState);
+    if (outcome.equippedSpec) {
+      application.setPlayerOutfit?.(outcome.equippedSpec.color, outcome.equippedSpec.trimColor);
+    }
+    sound.play('reward');
+    setNotice(outcome.message);
+    setDirty(true);
+    if (!busyRef.current && slot.current.id) void autoSave();
+    return { ok: true, message: outcome.message };
   }
 
   const attendanceView = buildAttendanceView(snapshot, p1, atTeachingBuilding);
@@ -1609,8 +1638,6 @@ export function PrototypeIntegration({
                   ...p1Ref.current,
                   leaveSlips: 2,
                   rollCalls: [],
-                  correctedSessionIds: [],
-                  excusedSessionIds: [],
                   completedEvents: [],
                 };
                 p1Ref.current = nextP1;
