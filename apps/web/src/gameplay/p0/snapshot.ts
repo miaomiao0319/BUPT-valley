@@ -1,3 +1,4 @@
+import { validCampus, windowFor } from './campus.js';
 import { readPets } from './pets.js';
 import { restoreRandomState, nextUint32 } from '../random/RandomGenerator.js';
 import { validateResourceState } from '../resources/resourceSystem.js';
@@ -9,8 +10,6 @@ import {
   validMiniGameResult,
 } from './settlement.js';
 import {
-  checkInEnd,
-  checkInStart,
   isCourseId,
   isInt,
   isObject,
@@ -55,7 +54,7 @@ function jsonData(value: unknown, depth = 0): boolean {
   });
 }
 
-function validSummary(v: unknown): boolean {
+function validSummary(v: unknown, p1: boolean): boolean {
   if (
     !isObject(v) ||
     !isText(v.semesterId) ||
@@ -66,7 +65,7 @@ function validSummary(v: unknown): boolean {
     !isInt(v.jobs, 0, 7) ||
     !Array.isArray(v.courses) ||
     v.courses.length < 1 ||
-    v.courses.length > 2 ||
+    v.courses.length > (p1 ? 4 : 2) ||
     !Array.isArray(v.badges)
   )
     return false;
@@ -80,7 +79,8 @@ function validSummary(v: unknown): boolean {
       ids.has(c.courseId) ||
       !isText(c.name) ||
       !isInt(c.knowledge, 0, 100) ||
-      !isInt(c.total, 1, 14) ||
+      !isInt(c.total, p1 ? 0 : 1, 14) ||
+      (!p1 && c.courseId !== 'math' && c.courseId !== 'pe') ||
       !isInt(c.attended, 0, c.total)
     )
       return false;
@@ -101,7 +101,8 @@ export function validateSnapshot(input: unknown): Result<State> {
     if (
       !jsonData(input) ||
       !isObject(input) ||
-      (input.modelVersion !== 1 && input.modelVersion !== 2)
+      (input.modelVersion === 3 && !isObject(input.campus)) ||
+      (input.modelVersion !== 1 && input.modelVersion !== 2 && input.modelVersion !== 3)
     )
       return fail('INVALID_SNAPSHOT');
     const {
@@ -169,7 +170,15 @@ export function validateSnapshot(input: unknown): Result<State> {
     if (!equal(plan.warnings, courses.warnings) || courses.records.length !== plan.records.length) {
       return fail('INVALID_CHALLENGE_PLAN');
     }
-    const knowledge = { math: 0, pe: 0 };
+    if (
+      input.modelVersion !== 3 &&
+      ('campus' in input ||
+        table.data.names.some((n) => n.courseId !== 'math' && n.courseId !== 'pe'))
+    )
+      return fail('INVALID_SNAPSHOT');
+    const randomCalls =
+      input.modelVersion === 3 && isObject(input.campus) && input.campus.randomCalls === true;
+    const knowledge = { math: 0, pe: 0, computer: 0, english: 0 };
     const challengeIds = new Set<string>();
     const att = Array<number>(7).fill(0);
     let active = 0;
@@ -182,15 +191,19 @@ export function validateSnapshot(input: unknown): Result<State> {
         !isInt(r.checkInKnowledge, 0, 30)
       )
         return fail('INVALID_SESSION_RECORD');
+      const window = windowFor(session, rules, random.seed, semester.semesterNumber, randomCalls);
       const expired =
         semester.status === 'completed' ||
         session.day < clock.day ||
-        (session.day === clock.day && clock.minuteOfDay >= checkInEnd(session, rules));
+        (session.day === clock.day && clock.minuteOfDay >= window.end);
       const future =
         session.day > clock.day ||
         (session.day === clock.day &&
           semester.status !== 'completed' &&
-          clock.minuteOfDay < checkInStart(session));
+          clock.minuteOfDay < window.start);
+      // Version-2 saves (and their migrated terms) may contain A's legacy excused record.
+      // New P1 terms use campus.leave and campus.makeup instead.
+      if (r.attendance === 'excused' && randomCalls) return fail('INVALID_ATTENDANCE');
       if (r.attendance === 'pending' || r.attendance === 'absent' || r.attendance === 'excused') {
         const expectedStatus =
           r.attendance === 'excused'
@@ -329,12 +342,16 @@ export function validateSnapshot(input: unknown): Result<State> {
     const petState = readPets(pets, semester.status === 'completed', input.modelVersion === 1);
     if (!petState) return fail('INVALID_PET_STATE');
     const candidate = clone(input) as unknown as State;
-    candidate.modelVersion = 2;
+    candidate.modelVersion = input.modelVersion === 3 ? 3 : 2;
     candidate.pets = petState;
     const history = candidate.semester.history;
     const seen = new Set([candidate.semester.semesterId]);
     for (const [i, entry] of history.entries()) {
-      if (!validSummary(entry) || entry.semesterNumber !== i + 1 || seen.has(entry.semesterId)) {
+      if (
+        !validSummary(entry, candidate.modelVersion === 3) ||
+        entry.semesterNumber !== i + 1 ||
+        seen.has(entry.semesterId)
+      ) {
         return fail('INVALID_SEMESTER_HISTORY');
       }
       seen.add(entry.semesterId);
@@ -359,6 +376,7 @@ export function validateSnapshot(input: unknown): Result<State> {
       )
     )
       return fail('INVALID_BADGES');
+    if (candidate.modelVersion === 3 && !validCampus(candidate)) return fail('INVALID_CAMPUS');
     return ok(candidate);
   } catch {
     return fail('INVALID_SNAPSHOT');

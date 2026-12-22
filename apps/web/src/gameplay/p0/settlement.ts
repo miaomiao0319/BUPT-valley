@@ -1,3 +1,4 @@
+import { P1_RULES } from './campus.js';
 import {
   gameIdFor,
   taskCount,
@@ -24,6 +25,28 @@ export function validMiniGameResult(
   )
     return false;
   if (value.outcome !== 'success' && value.outcome !== 'failure') return false;
+  if (challenge.gameId === 'word-whack' || challenge.gameId === 'snake') {
+    const word = challenge.gameId === 'word-whack';
+    const limit = P1_RULES.wordSeconds * 1000;
+    const slots = Math.min(P1_RULES.wordSeconds, 1 + Math.floor(value.elapsedMs / 1000));
+    if (
+      word
+        ? value.elapsedMs > limit || value.score > slots
+        : value.score > Math.min(P1_RULES.snakeTarget, Math.floor(value.elapsedMs / 150))
+    )
+      return false;
+    if (value.status === 'aborted' || value.status === 'error') return value.outcome === 'failure';
+    if (
+      word
+        ? value.status !== 'timeout' || value.elapsedMs !== limit
+        : value.status !== 'completed' || value.elapsedMs < 150
+    )
+      return false;
+    return (
+      (value.outcome === 'success') ===
+      value.score >= (word ? P1_RULES.wordTarget : P1_RULES.snakeTarget)
+    );
+  }
   if (challenge.gameId === 'runner') {
     const duration = (challenge.durationSeconds ?? 0) * 1000;
     if (value.elapsedMs > duration) return false;
@@ -38,9 +61,15 @@ export function validMiniGameResult(
 export function rewardFor(result: DeepReadonly<MiniGameResult>) {
   return result.outcome === 'success'
     ? { knowledge: 20, campusExp: 8 }
-    : { knowledge: 0, campusExp: result.status === 'completed' ? 2 : 0 };
+    : {
+        knowledge: 0,
+        campusExp: result.status === 'completed' || result.status === 'timeout' ? 2 : 0,
+      };
 }
 
+export function gameDuration(id: ChallengeConfig['gameId'], runner: number) {
+  return id === 'runner' ? runner : id === 'word-whack' ? P1_RULES.wordSeconds : null;
+}
 export function validChallenge(
   v: unknown,
   session: DeepReadonly<State['courses']['timetable']['sessions'][number]>,
@@ -59,13 +88,15 @@ export function validChallenge(
     v.scoreRulesVersion === 1 &&
     isInt(v.randomSeed, 0, 0xffffffff) &&
     v.target2048 === rules.target2048 &&
-    v.durationSeconds === (v.gameId === '2048' ? null : rules.runnerDurationSeconds)
+    v.durationSeconds === gameDuration(gameIdFor(session.courseId), rules.runnerDurationSeconds)
   );
 }
 
 export function makeSemesterResult(state: SnapshotLike): SemesterResult {
   const courses = state.courses.progress.map((p) => {
-    const sessions = state.courses.timetable.sessions.filter((s) => s.courseId === p.courseId);
+    const sessions = state.courses.timetable.sessions.filter(
+      (s) => s.courseId === p.courseId && s.sessionId !== state.campus?.leave,
+    );
     return {
       courseId: p.courseId,
       name: state.courses.timetable.names.find((n) => n.courseId === p.courseId)!.name,
@@ -74,7 +105,13 @@ export function makeSemesterResult(state: SnapshotLike): SemesterResult {
         const attendance = state.courses.records.find(
           (r) => r.sessionId === s.sessionId,
         )?.attendance;
-        return attendance === 'attended' || attendance === 'excused';
+        return (
+          state.campus?.makeup === s.sessionId ||
+          attendance === 'attended' ||
+          // A's version-2 prototype recorded excused lessons as attended in its summary.
+          // Preserve that result for migrated terms; new P1 leave uses campus.leave.
+          (state.campus?.randomCalls !== true && attendance === 'excused')
+        );
       }).length,
       total: sessions.length,
     };
