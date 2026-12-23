@@ -155,3 +155,25 @@ Compose TLS 测试启动独立 campus-m3-https，使用临时自签名证书作�
 
 基于最新 main 95a8cd1 合并到 C-wyf。修复 appWriteId 在云请求 Schema、V0 校验、state_json 持久化和响应投影的兼容；新增可选 UUID 校验，旧无标识档通过。Dexie v3 账号内 legacyMappings 与新档事务创建，测试两页竞争仅创建一份、重试不覆盖、删除后拒绝复建。新增服务器标识往返/非法值/CAS 测试及客户端映射测试。独立副本 Web 152/152、B 独立92/92、Server16/16，tsc/build、变更文件 ESLint/Prettier 通过；Web 大包警告仍在。
 真实 Edge legacy-cloud-check.mjs 从最新 main 实际试玩页面点击保存，获得固定 integration-playtest 和 App 生成的 appWriteId。真实 HTTP 注册登录、显式导入账号 UUID 档、二次导入返回同 ID、云同步上传、下载、更新标识、旧版本409、下载另存、B 恢复及真实 GameApplication 世界恢复均通过；游客源记录完整不变。测试比较 JSON 不依赖属性顺序。App 的正式导入入口仍由 A 接入，未改 A/B/D 源码；公共契约待确认。
+
+## 2026-12-22 P1/v3 持久化与云同步兼容复核
+
+- 新增 `apps/web/src/infrastructure/saveV3Compatibility.test.ts`（4 项）：使用 B 的真实 `createGameplay`（v2）、构造 v1 历史形态与 `createP1Gameplay`（v3）验证本地保存/读取/恢复迁移回写，JSON 导出导入与非法 v3 拒绝，游客/账号作用域隔离与显式复制，以及 v3 云端上传、冲突和 `use-cloud` 校对。
+- `apps/server/app.node-test.ts` 新增 V1 HTTP/validator 用例：确认服务端接受 v1/v2/v3 并在非法 `campus`、`modelVersion`、`contentVersion` 时拒绝；创建、更新、非法 v3 返回 422、旧 revision 返回 409，读取保持 v3 原样。
+- 兼容结论：现有 C 生产代码无需修改即可处理 P1 v3 快照（外层仍为 `schemaVersion: 1`、`contentVersion: integration-playtest-1`、`shahe-campus`）。仅新增测试与记录，未改 A/B/D 源码或共享契约。
+- 验证结果：Web 6 个相关文件 38/38，另 `V1Integration` + `PrototypeIntegration` 9/9，合计 47/47；server `app.node-test.ts` + `database.node-test.ts` 17/17；Web/server `tsc --noEmit` 均通过。未 commit 或 push。
+- 待确认：若 P1 正式启用新的外层 `contentVersion`，需 A/B 确认后同步调整服务端 `cloudValidation.ts` 的白名单。
+
+## 2026-12-23 A PR #27 六角色 ID 兼容复核
+
+- 复核对象：A 的 PR #27（head `837a5a0`，基于 `4d5db1d`，新增 `girl-linxi`、`girl-suwan`、`girl-xiaotao`、`boy-chenyu`、`boy-linmo`、`boy-luoyang` 六角色及 `avatar-preview`）。
+- 外层协议未变：PR 仍输出 `schemaVersion: 1`、`contentVersion: 'integration-playtest-1'` 与 `shahe-campus` 世界，C 的 `cloudValidation.ts` 白名单无需调整。`validateSnapshot` 对 `profile.baseModelId` 仅要求非空文本，六个新 ID 全部通过，且服务端云校验器因动态加载同一 `validateSnapshot` 自动接受。
+- 旧档迁移：v1/v2 的 `profile.baseModelId: 'default'` 经 `prepareRecovery` + `restoreSnapshot` 升为 v3 后仍保留 `default`，快照校验与云校验均通过；前端 `resolvePlayerAvatar` 将 `default`/未知 ID 回退到 `girl-linxi`。新角色 ID 经本地仓储保存/读取保持原值，v3 `modelVersion` 为 3。
+- 实测：PR worktree 上临时 Web 用例（六 ID 的创建/校验/迁移/本地往返/回退）与临时 server `node:test` 云校验用例均通过；现有 `PlayerAvatarCatalog.test.ts`、`p1Features.test.ts`、`V1Integration.test.tsx` 共 10 项通过。复核后已删除临时测试与 worktree，未修改 C 生产代码，未提交或推送。
+
+## 2026-12-23 v3 六角色正式回归与发布前自查
+
+- 在基于 main `4d5db1d` 的本地 `C-wyf` 分支开展发布前收尾；未修改 A/B/D 源码或共享契约，未 commit/push。
+- 正式回归：`saveV3Compatibility.test.ts` 新增第 5 项，覆盖六个新 `profile.baseModelId` 的 v3 校验、本地保存/读取，以及旧 v2 `default` 保存与迁移后保留；`app.node-test.ts` 新增真实监听 `127.0.0.1` 随机端口的 HTTP 用例，经 `/api/v1/auth` 注册登录后，对六个新 ID 和 `default` 逐个执行 `/api/v1/saves` 创建、读取、删除往返。
+- 发布前清理：移除未使用的 `/prototype/validate` 原型路由及 2 项旧测试；更新 `localSaveRepository.ts` 候选注释；`deploy/nginx.https.conf` 增加 HSTS、X-Frame-Options 和 Permissions-Policy；`deploy/README.md` 增加正式上线检查清单（TLS/域名、日志监控、备份恢复、单实例边界、发布复验）。
+- 验证：根 `npm test` Web 34 文件 234/234、Server 16/16；Web/server `tsc --noEmit` 均通过；Web `vite build` 通过（既有约 5.5 MB 分块告警）；全仓 `eslint .` 通过；变更文件 Prettier 通过。未进行公网部署、真实域名证书、浏览器 E2E 或 Docker 重建。

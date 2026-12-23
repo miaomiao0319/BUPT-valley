@@ -26,7 +26,15 @@ $env:NODE_EXTRA_CA_CERTS = Join-Path $env:TLS_DIR tls.pem
 node -e "fetch('https://127.0.0.1:18443/api/v1/health').then(async r=>console.log(r.status,await r.text()))"
 ```
 
-独立项目使用独立数据卷。TLS_PORT 可调整端口；该覆盖层启用 Secure Cookie、同源 Origin 检查，关闭 Swagger UI。NODE_EXTRA_CA_CERTS 只对当次终端启动的 Node 进程生效，浏览器访问自签名证书可能提示证书不受信。不要关闭 TLS 验证。公网部署需要把域名、证书、端口绑定和 AUTH_ORIGIN 按实际环境配置，保证后端只经可信 Nginx 单跳访问；正式服务器的 HSTS、证书续期、日志、安全头及监控需验收。
+独立项目使用独立数据卷。TLS_PORT 可调整端口；该覆盖层启用 Secure Cookie、同源 Origin 检查，关闭 Swagger UI，并附加 HSTS、X-Frame-Options、Permissions-Policy、Referrer-Policy 和 X-Content-Type-Options。NODE_EXTRA_CA_CERTS 只对当次终端启动的 Node 进程生效，浏览器访问自签名证书可能提示证书不受信。不要关闭 TLS 验证。公网部署需要把域名、证书、端口绑定和 AUTH_ORIGIN 按实际环境配置，保证后端只经可信 Nginx 单跳访问；正式服务器的证书续期、日志、安全头及监控仍需验收。
+
+## 正式上线检查清单
+
+- 域名与 TLS：配置正式域名和可信证书，启用自动续期与到期告警；AUTH_ORIGIN 必须与浏览器访问源完全一致，后端端口只绑定内部网络。
+- 日志与监控：收集 Nginx/后端 stdout/stderr，保留访问与错误日志；监控 /api/v1/health、磁盘与 SQLite 文件增长、备份任务失败、5xx/429/413 比例并配置告警。
+- 备份与恢复：按固定计划执行在线备份，复制到独立且受保护的存储，设置保留周期和访问控制，并定期执行恢复演练。
+- 运行边界：当前 SQLite 与进程内限流仅适用于单实例；不要让多个后端进程共享同一数据库文件或直接置于多副本负载均衡后。
+- 发布复验：重新执行自动化测试、TypeScript、构建、Docker 配置检查、HTTPS 健康检查和浏览器端到端验收；确认运行依赖审计结果并记录开发依赖风险。
 
 ## 数据库在线备份
 

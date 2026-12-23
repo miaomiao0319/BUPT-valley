@@ -2,9 +2,9 @@
 
 - 负责人：成员 C
 - 职责：持久化、后端与部署
-- 当前阶段：M0 独立原型验证；团队工程接入待协调
-- 当前任务：C-INIT-01～05；C 暂无对应开放 PR
-- 最近更新：2026-12-10
+- 当前阶段：M3 后端与本地持久化已合入 main；P1/v3 与 A PR #27 角色 ID 兼容复核完成，待正式集成与公网部署
+- 当前任务：C 模块维护与发布前自查；C 暂无新增开放 PR
+- 最近更新：2026-12-23
 
 ## 已验证的原型
 
@@ -213,3 +213,23 @@ af88531 独立副本叠加 C 的导入修复。JSON 导入要求同步校验明�
 - appWriteId 为当前 App 生成的可选 UUID 写入标识。云请求/响应 Schema、OpenAPI、V0 校验器、LocalSaveData 校验均接受并校验该字段；SQLite state_json 保留原值，读取重组完整数据。无字段的历史存档仍兼容；未知根字段仍拒绝。不使用 appWriteId 作为认证、版本替换或跳过 CAS 的条件。同步未知响应仍校验整个快照与预期云 revision；App 重试沿用其原标识。
 - 客户端云 ID 保持 UUID。A 在玩家登录且明确同意导入旧试玩档时调用 createScopedLocalSaveRepository(owner,currentOwner,validate).importLegacyPlaytest()。从游客库固定 integration-playtest 读取，业务/世界校验后在账号独立数据库内原子创建新 UUID 档及映射，返回 {saveId,created}；多页/重试返回同一 UUID，不重复创建或覆盖。Dexie v3 添加 legacyMappings 表，原 saves/deletedIds/backups 保留。created=false 表示已有导入，请提示继续此档或通过已有显式另存入口创建新档；旧游客进度更新不自动覆盖账号档。映射目标已删除则拒绝自动复建。跨设备的独立游客档需分别显式导入。
 - 下载时保留 appWriteId 原值，A 按已有读档规则共同恢复 B 与 A，后续真实写入生成新标识。正式共享字段及 App 启动调用仍由 A 确认；不更改原固定 ID 或其他成员的源码。
+
+## 2026-12-22 P1/v3 兼容性复核
+
+- 新增 Web `saveV3Compatibility.test.ts` 4 项与 server V1 用例 1 项，使用真实 v1/v2/v3 快照覆盖本地往返、迁移回写、JSON 备份、作用域隔离、云上传冲突和 HTTP 存取。
+- 现有 C 生产代码无需改动即可兼容 P1 v3，外层仍沿用 `schemaVersion: 1`、`contentVersion: integration-playtest-1`、`shahe-campus`。
+- 验证：相关 Web 47 项、server 17 项全部通过，Web/server TypeScript 通过。未提交或推送。
+- 待 A/B 确认：如 P1 修改外层 `contentVersion`，需同步扩展 `cloudValidation.ts` 白名单。
+
+## 2026-12-23 A PR #27 六角色 ID 兼容复核
+
+- PR #27（head `837a5a0`）新增六个 `profile.baseModelId`：`girl-linxi`、`girl-suwan`、`girl-xiaotao`、`boy-chenyu`、`boy-linmo`、`boy-luoyang`；外层仍为 `schemaVersion: 1`、`contentVersion: integration-playtest-1`、`shahe-campus`。
+- C 侧无需改动：`validateSnapshot` 只要求 `baseModelId` 为非空文本，六 ID 及历史 `default` 均可通过；`cloudValidation.ts` 动态调用同一校验器，服务端自动接受。v1/v2 旧档迁移后保留 `default`，前端 `resolvePlayerAvatar` 已回退到 `girl-linxi`；新 ID 经本地保存/读取保持不变。
+- 已在 PR worktree 上用临时 Web/server 用例验证六 ID 的 v3 校验、旧档迁移、本地往返和云校验，并另跑现有角色/集成测试通过；临时文件和 worktree 已清理，未修改 C 生产代码，未提交或推送。
+
+## 2026-12-23 v3 六角色正式回归与发布前自查
+
+- 正式测试：Web `saveV3Compatibility.test.ts` 新增第 5 项，覆盖六个新角色 ID 的本地 v3 校验、保存/读取，以及旧 v2 `default` 保存与迁移保留；Server `app.node-test.ts` 新增真实 HTTP listener 用例，对六个新 ID 和 `default` 验证 `/api/v1/saves` 创建、读取、删除往返。
+- 发布前清理：移除未使用的 `/prototype/validate` 原型路由及对应测试；更新 `localSaveRepository.ts` 候选注释；HTTPS Nginx 配置增加 HSTS、X-Frame-Options、Permissions-Policy；`deploy/README.md` 增加正式上线检查清单。
+- 验证结果：根 `npm test` Web 234/234、Server 16/16；Web/server TypeScript、全仓 ESLint、变更文件 Prettier 和 Web build 均通过（构建仍有既有大包告警）。
+- 维护边界：未 commit/push；公网域名/TLS、日志监控、备份自动化和浏览器 E2E 仍待实际部署环境验收。P2 仍为 Backlog，未批准开工。

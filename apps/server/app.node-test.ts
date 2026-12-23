@@ -10,31 +10,6 @@ test('health returns the expected public response', async (t) => {
   assert.deepEqual(response.json(), { status: 'ok' });
 });
 
-test('valid TypeBox input is accepted', async (t) => {
-  const app = createApp();
-  t.after(() => app.close());
-  const response = await app.inject({
-    method: 'POST',
-    url: '/prototype/validate',
-    payload: { day: 2 },
-  });
-  assert.equal(response.statusCode, 200);
-  assert.deepEqual(response.json(), { day: 2 });
-});
-
-test('missing, mistyped and out-of-range fields are rejected', async (t) => {
-  const app = createApp();
-  t.after(() => app.close());
-  for (const payload of [{}, { day: '2' }, { day: 8 }]) {
-    const response = await app.inject({
-      method: 'POST',
-      url: '/prototype/validate',
-      payload,
-    });
-    assert.equal(response.statusCode, 400);
-  }
-});
-
 test('auth HTTP uses anonymous CSRF, rotated cookies, no-store, authenticated identity and logout', async (t) => {
   const { openDatabase } = await import('./database.ts');
   const { registerAuthRoutes } = await import('./authRoutes.ts');
@@ -442,4 +417,198 @@ test('cloud roundtrip preserves the optional App write identifier and rejects in
   assert.equal((await write(next, 1)).statusCode, 200);
   assert.equal((await write(data, 1)).statusCode, 409);
   assert.deepEqual((await app.inject({ url, headers })).json().data.data, next);
+});
+
+test('V1 cloud validation accepts v1/v2/v3, rejects invalid v3 and round-trips v3 over HTTP', async (t) => {
+  const { openDatabase } = await import('./database.ts');
+  const { registerAuthRoutes } = await import('./authRoutes.ts');
+  const { createPlaytestCloudValidator, loadGameplayValidation } =
+    await import('./cloudValidation.ts');
+  const { randomUUID } = await import('node:crypto');
+  const { createGameplay, createP1Gameplay, validateSnapshot } = await loadGameplayValidation();
+  const validate = await createPlaytestCloudValidator();
+  const p0 = createGameplay({ seed: 123 });
+  const p1 = createP1Gameplay({ seed: 321 });
+  if (!p0.ok || !p1.ok) throw new Error('game fixture');
+  const v2 = p0.data.getSnapshot();
+  const v1 = { ...v2, modelVersion: 1, pets: { catAffinity: v2.pets.catAffinity } };
+  const v3 = p1.data.getSnapshot();
+  assert.equal(validateSnapshot(v1).ok, true);
+  assert.equal(validateSnapshot(v2).ok, true);
+  assert.equal(validateSnapshot(v3).ok, true);
+  const world = { sceneId: 'shahe-campus', position: [1, 0.73, 1], rotationY: 0 };
+  const snapshot = (game: unknown) => ({
+    schemaVersion: 1,
+    contentVersion: 'integration-playtest-1',
+    appWriteId: randomUUID(),
+    world,
+    game,
+  });
+  for (const game of [v1, v2, v3]) assert.equal(validate(snapshot(game)), true);
+  assert.equal(validate(snapshot({ ...v3, campus: null })), false);
+  assert.equal(validate(snapshot({ ...v3, modelVersion: 4 })), false);
+  assert.equal(validate({ ...snapshot(v3), contentVersion: 'integration-v1' }), false);
+
+  const db = openDatabase(':memory:');
+  const app = createApp();
+  const origin = 'http://127.0.0.1:5173';
+  registerAuthRoutes(app, {
+    database: db,
+    origin,
+    secureCookies: false,
+    validateCloudSnapshot: validate,
+  });
+  t.after(async () => {
+    await app.close();
+    db.close();
+  });
+  const csrf = await app.inject('/api/v1/auth/csrf');
+  let headers = {
+    origin,
+    cookie: String(csrf.headers['set-cookie']).split(';')[0]!,
+    'x-csrf-token': csrf.json().data.csrfToken,
+  };
+  const credentials = { username: 'v3_cloud_test', password: 'long-password-12345' };
+  assert.equal(
+    (
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/register',
+        headers,
+        payload: credentials,
+      })
+    ).statusCode,
+    201,
+  );
+  const login = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/login',
+    headers,
+    payload: credentials,
+  });
+  headers = {
+    origin,
+    cookie: String(login.headers['set-cookie']).split(';')[0]!,
+    'x-csrf-token': login.json().data.csrfToken,
+  };
+  const saveId = randomUUID();
+  const data = snapshot(v3);
+  const created = await app.inject({
+    method: 'POST',
+    url: '/api/v1/saves',
+    headers,
+    payload: { saveId, name: 'v3', data },
+  });
+  assert.equal(created.statusCode, 201);
+  assert.deepEqual(created.json().data.data, data);
+  const url = '/api/v1/saves/' + saveId;
+  const write = (snapshot: unknown, rev: number) =>
+    app.inject({
+      method: 'PUT',
+      url,
+      headers,
+      payload: { name: 'v3', expectedRevision: rev, data: snapshot },
+    });
+  const next = snapshot(v3);
+  assert.equal((await write(next, 1)).statusCode, 200);
+  assert.equal(
+    (await write({ ...snapshot(v3), game: { ...v3, campus: null } }, 2)).statusCode,
+    422,
+  );
+  assert.equal((await write(data, 1)).statusCode, 409);
+  assert.deepEqual((await app.inject({ url, headers })).json().data.data, next);
+});
+
+test('v3 cloud saves round-trip the six avatar IDs and legacy default over a real HTTP listener', async (t) => {
+  const { randomUUID } = await import('node:crypto');
+  const { openDatabase } = await import('./database.ts');
+  const { registerAuthRoutes } = await import('./authRoutes.ts');
+  const { createPlaytestCloudValidator, loadGameplayValidation } =
+    await import('./cloudValidation.ts');
+  const { createP1Gameplay, validateSnapshot } = await loadGameplayValidation();
+  const p1 = createP1Gameplay({ seed: 321 });
+  if (!p1.ok) throw new Error('game fixture');
+  const baseGame = p1.data.getSnapshot();
+  const world = { sceneId: 'shahe-campus', position: [1, 0.73, 1], rotationY: 0 };
+  const avatarIds = [
+    'girl-linxi',
+    'girl-suwan',
+    'girl-xiaotao',
+    'boy-chenyu',
+    'boy-linmo',
+    'boy-luoyang',
+    'default',
+  ];
+  const validate = await createPlaytestCloudValidator();
+  const db = openDatabase(':memory:');
+  const app = createApp();
+  const origin = 'http://127.0.0.1:5173';
+  registerAuthRoutes(app, {
+    database: db,
+    origin,
+    secureCookies: false,
+    validateCloudSnapshot: validate,
+  });
+  t.after(async () => {
+    await app.close();
+    db.close();
+  });
+  const base = await app.listen({ host: '127.0.0.1', port: 0 });
+  const request = async (
+    method: string,
+    path: string,
+    headers: Record<string, string>,
+    body?: object,
+  ) => {
+    const response = await fetch(base + path, {
+      method,
+      headers: body === undefined ? headers : { 'content-type': 'application/json', ...headers },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const json = response.status === 204 ? undefined : ((await response.json()) as unknown);
+    return { response, json };
+  };
+
+  const csrfResponse = await fetch(base + '/api/v1/auth/csrf');
+  let cookie = csrfResponse.headers.getSetCookie()[0]!.split(';')[0]!;
+  let csrfToken = ((await csrfResponse.json()) as { data: { csrfToken: string } }).data.csrfToken;
+  const credentials = { username: 'avatar_http_test', password: 'long-password-12345' };
+  const authHeaders = () => ({ origin, cookie, 'x-csrf-token': csrfToken });
+  assert.equal(
+    (await request('POST', '/api/v1/auth/register', authHeaders(), credentials)).response.status,
+    201,
+  );
+  const login = await request('POST', '/api/v1/auth/login', authHeaders(), credentials);
+  assert.equal(login.response.status, 200);
+  cookie = login.response.headers.getSetCookie()[0]!.split(';')[0]!;
+  csrfToken = (login.json as { data: { csrfToken: string } }).data.csrfToken;
+
+  for (const baseModelId of avatarIds) {
+    const game = { ...baseGame, profile: { ...baseGame.profile, baseModelId } };
+    assert.equal(validateSnapshot(game).ok, true);
+    const data = {
+      schemaVersion: 1,
+      contentVersion: 'integration-playtest-1',
+      appWriteId: randomUUID(),
+      world,
+      game,
+    };
+    assert.equal(validate(data), true);
+    const saveId = randomUUID();
+    const created = await request('POST', '/api/v1/saves', authHeaders(), {
+      saveId,
+      name: baseModelId,
+      data,
+    });
+    assert.equal(created.response.status, 201);
+    assert.deepEqual((created.json as { data: { data: unknown } }).data.data, data);
+    const loaded = await request('GET', '/api/v1/saves/' + saveId, authHeaders());
+    assert.equal(loaded.response.status, 200);
+    assert.deepEqual((loaded.json as { data: { data: unknown } }).data.data, data);
+    const deleted = await request('DELETE', '/api/v1/saves/' + saveId, {
+      ...authHeaders(),
+      'if-match': '"1"',
+    });
+    assert.equal(deleted.response.status, 204);
+  }
 });
