@@ -1,5 +1,11 @@
 import { useState } from 'react';
-import { campusTimetable, validateTimetable, type Timetable } from '../gameplay/p0';
+import {
+  TERM_RULES,
+  termTimetable,
+  validateTermTimetable,
+  type CourseId,
+  type V1Timetable,
+} from '../gameplay/p0';
 import { findOutfitStyle } from '../gameplay/p1/p1Features';
 import {
   DEFAULT_PLAYER_AVATAR_ID,
@@ -10,19 +16,22 @@ import {
 } from '../world/PlayerAvatarCatalog';
 
 const START_SLOTS = [
-  { label: '08:00 - 09:30', startMinute: 480, endMinute: 570 },
-  { label: '10:00 - 11:30', startMinute: 600, endMinute: 690 },
-  { label: '14:00 - 15:30', startMinute: 840, endMinute: 930 },
+  { label: '09:00 - 10:30', startMinute: 540, endMinute: 630 },
+  { label: '13:00 - 14:30', startMinute: 780, endMinute: 870 },
   { label: '16:00 - 17:30', startMinute: 960, endMinute: 1050 },
 ];
 
-type CourseId = 'math' | 'pe' | 'computer' | 'english';
+const COURSE_IDS = Object.keys(TERM_RULES.courses) as CourseId[];
 
 const COURSE_META: Record<CourseId, { name: string; locationId: 'teaching' | 'activity' }> = {
-  math: { name: '高等数学', locationId: 'teaching' },
-  pe: { name: '大学体育', locationId: 'activity' },
-  computer: { name: '计算机基础', locationId: 'teaching' },
-  english: { name: '英语', locationId: 'teaching' },
+  math: { name: TERM_RULES.courses.math[0], locationId: 'teaching' },
+  pe: { name: TERM_RULES.courses.pe[0], locationId: 'activity' },
+  english: { name: TERM_RULES.courses.english[0], locationId: 'teaching' },
+  computer: { name: TERM_RULES.courses.computer[0], locationId: 'teaching' },
+  physics: { name: TERM_RULES.courses.physics[0], locationId: 'teaching' },
+  politics: { name: TERM_RULES.courses.politics[0], locationId: 'teaching' },
+  chinese: { name: TERM_RULES.courses.chinese[0], locationId: 'teaching' },
+  art: { name: TERM_RULES.courses.art[0], locationId: 'teaching' },
 };
 
 const formatMin = (m: number) =>
@@ -32,10 +41,10 @@ export interface NewGameSetupResult {
   nickname: string;
   baseModelId: PlayerAvatarId;
   outfitId: string;
-  timetable: Timetable;
+  timetable: V1Timetable;
 }
 
-function AvatarPortrait({ spec }: { spec: PlayerAvatarSpec }) {
+export function AvatarPortrait({ spec }: { spec: PlayerAvatarSpec }) {
   const p = spec.palette;
   return (
     <svg
@@ -199,14 +208,14 @@ export function NewGameSetupModal({
   const [nickname, setNickname] = useState('北邮er');
   const [genderTab, setGenderTab] = useState<PlayerGender>('female');
   const [baseModelId, setBaseModelId] = useState<PlayerAvatarId>(DEFAULT_PLAYER_AVATAR_ID);
-  const [timetable, setTimetable] = useState<Timetable>(() => campusTimetable());
+  const [timetable, setTimetable] = useState<V1Timetable>(() => termTimetable());
   const [addDay, setAddDay] = useState(1);
   const [addCourse, setAddCourse] = useState<CourseId>('math');
-  const [addSlotIndex, setAddSlotIndex] = useState(2);
+  const [addSlotIndex, setAddSlotIndex] = useState(0);
   const [submitting, setSubmitting] = useState(false);
 
   const trimmedName = nickname.trim();
-  const tableCheck = validateTimetable(timetable);
+  const tableCheck = validateTermTimetable(timetable);
   const canStart = trimmedName.length > 0 && tableCheck.ok && !submitting;
   const defaultStyle = findOutfitStyle('default');
   const visibleAvatars = PLAYER_AVATARS.filter((item) => item.gender === genderTab);
@@ -274,7 +283,10 @@ export function NewGameSetupModal({
         <header className="account-cloud-modal-header">
           <div>
             <h2>创建角色与自定义课表</h2>
-            <p>挑选你的北邮新生形象，并配置本学期 7 天四门课程课表（实时校验时间冲突）</p>
+            <p>
+              挑选你的北邮新生形象，并配置本学期 7 天八门课程课表（每天 2–3 节、课间至少 60
+              分钟，实时校验）
+            </p>
           </div>
           <div className="account-cloud-modal-actions">
             <button type="button" className="account-cloud-btn" onClick={onCancel}>
@@ -366,7 +378,7 @@ export function NewGameSetupModal({
           <section className="account-cloud-card" aria-label="课表编辑">
             <div className="setup-section-head">
               <h3>本学期课表（共 {timetable.sessions.length} 节）</h3>
-              <button type="button" onClick={() => setTimetable(campusTimetable())}>
+              <button type="button" onClick={() => setTimetable(termTimetable())}>
                 恢复预设课表
               </button>
             </div>
@@ -374,7 +386,8 @@ export function NewGameSetupModal({
             {!tableCheck.ok && (
               <p role="alert" className="account-cloud-banner">
                 课表校验未通过（{tableCheck.error.code}
-                ）：请检查是否存在同一天时间重叠，或确保每门课程至少安排 1 节。
+                ）：请保证八门课程齐全、每天 2–3 节且含特色课、课间至少 60 分钟、每科至少 2
+                节且计算机至少 3 节。
               </p>
             )}
 
@@ -395,10 +408,12 @@ export function NewGameSetupModal({
                   value={addCourse}
                   onChange={(e) => setAddCourse(e.target.value as CourseId)}
                 >
-                  <option value="math">高等数学（教学楼）</option>
-                  <option value="pe">大学体育（活动中心）</option>
-                  <option value="computer">计算机基础（教学楼）</option>
-                  <option value="english">英语（教学楼）</option>
+                  {COURSE_IDS.map((courseId) => (
+                    <option key={courseId} value={courseId}>
+                      {COURSE_META[courseId].name}（
+                      {COURSE_META[courseId].locationId === 'activity' ? '活动中心' : '教学楼'}）
+                    </option>
+                  ))}
                 </select>
               </label>
               <label>
