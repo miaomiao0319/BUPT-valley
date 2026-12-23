@@ -138,12 +138,14 @@ function recordTransitions(
   }
 }
 
-// Count absolute 12-minute boundaries, including sleep. Publish only after
-// the whole domain (attendance, resources, events, end of term) is consistent.
+// Count absolute 12-minute hunger and 20-minute energy boundaries (energy decay
+// skips rest/sleep/meal/study jumps). Publish only after the whole domain
+// (attendance, resources, events, end of term) is consistent.
 function applyTime(
   s: State,
   move: SleepValue & { fractionalMinute?: number },
   events: GameplayEvent[],
+  options?: { decayEnergy?: boolean },
 ) {
   const modern = s.modelVersion === 4 && !s.legacyTerm;
   const from = (s.clock.day - 1) * 1440 + s.clock.minuteOfDay;
@@ -151,9 +153,20 @@ function applyTime(
     ? 7 * 1440
     : (move.clock.day - 1) * 1440 + move.clock.minuteOfDay;
   if (modern) {
-    const loss =
+    const hungerLoss =
       Math.floor(until / TERM_RULES.hungerMinutes) - Math.floor(from / TERM_RULES.hungerMinutes);
-    if (loss) s.resources = { ...s.resources, hunger: Math.max(0, s.resources.hunger - loss) };
+    const energyLoss =
+      options?.decayEnergy === false
+        ? 0
+        : Math.floor(until / TERM_RULES.energyMinutes) -
+          Math.floor(from / TERM_RULES.energyMinutes);
+    if (hungerLoss || energyLoss) {
+      s.resources = {
+        ...s.resources,
+        hunger: Math.max(0, s.resources.hunger - hungerLoss),
+        energy: Math.max(0, s.resources.energy - energyLoss),
+      };
+    }
   }
   const plan = modern
     ? eventPlan(s).filter((e) => !s.campus!.decisions.some((d) => d.id === e.id))
@@ -176,7 +189,12 @@ function applyTime(
   if (move.semesterEnded) finishSemester(s, events);
   else expireClasses(s);
 }
-function jump(s: State, minutes: number, events: GameplayEvent[]) {
+function jump(
+  s: State,
+  minutes: number,
+  events: GameplayEvent[],
+  options?: { decayEnergy?: boolean },
+) {
   const moved = advanceClock(
     s.clock,
     minutes * 1000,
@@ -184,7 +202,7 @@ function jump(s: State, minutes: number, events: GameplayEvent[]) {
     s.clock.fractionalMinute,
   );
   if (!moved.ok) throw Error('Invalid clock in transaction');
-  applyTime(s, moved.data, events);
+  applyTime(s, moved.data, events, options);
 }
 function createState(config: NewGameConfig, id: () => string, modern: boolean): Result<State> {
   const rules = { ...DEFAULT_RULES, ...config.rules };
@@ -461,7 +479,7 @@ function createEngine(config: NewGameConfig, options: Options, p1: boolean, v4 =
       const p = s.courses.progress.find((x) => x.courseId === course)!;
       record.studyKnowledge = Math.min(100 - p.knowledge, TERM_RULES.courses[course][1]);
       p.knowledge += record.studyKnowledge;
-      jump(s, TERM_RULES.studyMinutes, events);
+      jump(s, TERM_RULES.studyMinutes, events, { decayEnergy: false });
       if (record.selected) {
         record.challengeStatus = 'offered';
         events.push({ type: 'course.offered', courseSessionId: sessionId });
@@ -673,7 +691,7 @@ function createEngine(config: NewGameConfig, options: Options, p1: boolean, v4 =
       const before = state.resources;
       const beforeMinute = state.clock.minuteOfDay;
       d[counter]++;
-      jump(state, minutes, events);
+      jump(state, minutes, events, { decayEnergy: false });
       const tx = applyResourceDelta(
         state.resources,
         action === 'dormRest'
@@ -866,7 +884,7 @@ function createEngine(config: NewGameConfig, options: Options, p1: boolean, v4 =
     state.resources = tx.data.after;
     currentDay(state).slept = true;
     const events: GameplayEvent[] = [];
-    applyTime(state, moved.data, events);
+    applyTime(state, moved.data, events, { decayEnergy: false });
     publish(state, events);
     return ok({
       clock: reader.getState().clock,

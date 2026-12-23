@@ -512,7 +512,10 @@ export async function createWorld(
         walker.group.position.set(next.x, next.y - 0.658, next.z);
         const isMoving = Math.hypot(corrected.x, corrected.z) > 0.002;
         if (isMoving) {
-          activePlayerReaction = null;
+          if (activePlayerReaction) {
+            activePlayerReaction = null;
+            walker.setInteraction('none', 0);
+          }
           walkingPhase += 0.31;
           if (!firstPerson) walker.group.rotation.y = Math.atan2(dx, dz);
         }
@@ -521,6 +524,7 @@ export async function createWorld(
           activePlayerReaction.phase += step * 4.5;
           if (activePlayerReaction.remaining <= 0) {
             activePlayerReaction = null;
+            walker.setInteraction('none', 0);
             walker.stride(walkingPhase, false);
           } else {
             walker.setInteraction(activePlayerReaction.action, activePlayerReaction.phase);
