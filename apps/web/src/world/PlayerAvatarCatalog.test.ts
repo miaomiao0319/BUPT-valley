@@ -37,4 +37,22 @@ describe('PlayerAvatarCatalog', () => {
       walker.setInteraction('none', 0);
     }
   });
+
+  it('resets forward-leaning posture after stroke interaction ends', () => {
+    const walker = createCampusWalker('girl-linxi');
+    const maxTorsoBend = () => {
+      let maxBend = 0;
+      walker.group.traverse((obj) => {
+        if (obj.rotation.x > maxBend) maxBend = obj.rotation.x;
+      });
+      return maxBend;
+    };
+
+    walker.setInteraction('stroke', 1.0);
+    expect(maxTorsoBend()).toBeGreaterThan(0.35);
+
+    walker.setInteraction('none', 0);
+    walker.stride(1.2, false);
+    expect(maxTorsoBend()).toBeLessThan(0.1);
+  });
 });

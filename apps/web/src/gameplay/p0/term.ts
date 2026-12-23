@@ -9,6 +9,7 @@ export const TERM_RULES = deepFreeze({
   studyMinutes: 90,
   studyEnergy: 15,
   hungerMinutes: 12,
+  energyMinutes: 20,
   extraChallengePercent: 50,
   courses: {
     math: ['高等数学', 40],
