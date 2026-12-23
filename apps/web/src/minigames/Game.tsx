@@ -9,8 +9,9 @@ export type Result = {
   status: 'completed' | 'timeout' | 'aborted' | 'error';
   elapsedMs: number;
   score: number;
+  wordHits?: readonly boolean[];
 };
-export type GameProgress = Pick<Result, 'score' | 'elapsedMs'>;
+export type GameProgress = Pick<Result, 'score' | 'elapsedMs' | 'wordHits'>;
 export interface GameRuntime {
   readProgress(): GameProgress;
   stop(result: Result): void;
@@ -31,7 +32,7 @@ export function resultMessage(kind: '2048' | 'runner' | 'snake' | 'word-whack', 
   if (kind === 'word-whack')
     return result.outcome === 'success'
       ? '挑战成功，英语单词识别达标。'
-      : '挑战结束，可再试一次提高得分。';
+      : '挑战失败，计时结束时未达到目标分数。';
   return result.outcome === 'success' ? '挑战成功，已坚持至计时结束。' : '挑战失败，碰到障碍物。';
 }
 export type Options = {

@@ -66,7 +66,7 @@ test('words are reproducible across tick sizes and old hits cannot score twice',
   for (let i = 0; i < 3; i++) replay.advance(1000);
   expect(game.snapshot()).toEqual(replay.snapshot());
   const word = game.snapshot().word!;
-  const points = word.category === 'animal' ? 2 : -1;
+  const points = word.category === 'animal' ? 1 : 0;
   game.hit(word.id);
   game.hit(word.id);
   expect(game.snapshot().score).toBe(points);
@@ -83,7 +83,9 @@ test('correct and wrong words score independently, and timeout excludes pause ti
     const word = before.word!;
     categories.add(word.category);
     game.hit(word.id);
-    expect(game.snapshot().score).toBe(before.score + (word.category === 'fruit' ? 2 : -1));
+    expect(game.snapshot().score).toBe(
+      Math.max(0, before.score + (word.category === 'fruit' ? 1 : -1)),
+    );
     game.advance(1000);
   }
   expect(categories.has('fruit')).toBe(true);

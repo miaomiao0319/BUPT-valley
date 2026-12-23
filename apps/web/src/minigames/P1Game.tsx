@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import type { GameRuntime, Result } from './Game';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { resultMessage, type GameActivity, type GameRuntime, type Result } from './Game';
+import { P1_RULES } from '../gameplay/p0';
 import { createSnake, gridSize, type SnakeDirection } from './snake';
 import { categoryLabels, createWordWhack, roundMs, type WordCategory } from './wordWhack';
 import './p1-preview.css';
@@ -17,13 +18,19 @@ export function P1Game({
   category,
   externalPaused = false,
   registerRuntime,
+  challengeId,
+  focusManagedExternally = false,
+  onActivityChange,
   finish,
 }: {
   kind: 'snake' | 'word-whack';
   seed: number;
   category?: WordCategory;
   externalPaused?: boolean;
-  registerRuntime?: (runtime: GameRuntime) => () => void;
+  registerRuntime?: (id: string, runtime: GameRuntime) => () => void;
+  challengeId?: string;
+  focusManagedExternally?: boolean;
+  onActivityChange?: (activity: GameActivity) => void;
   finish?: (result: Result) => void;
 }) {
   const [game] = useState(() =>
@@ -33,57 +40,58 @@ export function P1Game({
   const [started, setStarted] = useState(false);
   const gameArea = useRef<HTMLElement>(null);
   const reportedRef = useRef(false);
-  const viewRef = useRef(view);
-  useEffect(() => {
-    viewRef.current = view;
-  }, [view]);
   function update(action: () => void) {
     action();
     setView(game.snapshot());
   }
-  useEffect(() => {
-    if (!registerRuntime) return;
-    return registerRuntime({
-      readProgress: () => ({
-        score: Math.max(0, viewRef.current.score),
-        elapsedMs: viewRef.current.elapsedMs,
-      }),
-      stop: () => {
-        if (viewRef.current.phase !== 'finished') {
-          game.finish('aborted');
-          setView(game.snapshot());
-        }
+  const runtime = useMemo<GameRuntime>(
+    () => ({
+      readProgress: () => {
+        const snapshot = game.snapshot();
+        return {
+          score: snapshot.score,
+          elapsedMs: snapshot.elapsedMs,
+          ...('hits' in snapshot && { wordHits: snapshot.hits }),
+        };
       },
-    });
-  }, [game, registerRuntime]);
+      stop: ({ status }) => {
+        game.finish(status);
+        setView(game.snapshot());
+      },
+    }),
+    [game],
+  );
+  useLayoutEffect(() => {
+    if (registerRuntime && challengeId) return registerRuntime(challengeId, runtime);
+  }, [challengeId, registerRuntime, runtime]);
+  const activity =
+    view.phase === 'finished'
+      ? 'finished'
+      : !started || externalPaused || view.phase === 'paused'
+        ? 'paused'
+        : 'running';
+  useEffect(() => onActivityChange?.(activity), [activity, onActivityChange]);
+  useLayoutEffect(() => {
+    if (kind === 'snake' && activity === 'running')
+      gameArea.current?.focus({ preventScroll: true });
+  }, [activity, kind]);
+  const status = view.reason;
+  const outcome =
+    (status === 'completed' && kind === 'snake' && view.score === P1_RULES.snakeTarget) ||
+    (status === 'timeout' && kind === 'word-whack' && view.score >= P1_RULES.wordTarget)
+      ? 'success'
+      : 'failure';
   useEffect(() => {
-    if (externalPaused && started && viewRef.current.phase === 'running') {
-      game.pause();
-      queueMicrotask(() => setView(game.snapshot()));
-    }
-  }, [externalPaused, game, started]);
-  useEffect(() => {
-    if (!finish || reportedRef.current || view.phase !== 'finished') return;
+    if (!finish || reportedRef.current || !status) return;
     reportedRef.current = true;
-    const status = view.reason ?? 'completed';
-    const score = Math.max(0, view.score);
-    const outcome =
-      status === 'aborted' || status === 'error'
-        ? 'failure'
-        : kind === 'snake'
-          ? score >= 4
-            ? 'success'
-            : 'failure'
-          : score >= 6
-            ? 'success'
-            : 'failure';
-    finish({ outcome, status, elapsedMs: view.elapsedMs, score });
-  }, [finish, kind, view.elapsedMs, view.phase, view.reason, view.score]);
+    finish({ ...runtime.readProgress(), status, outcome });
+  }, [finish, outcome, runtime, status]);
   useEffect(() => {
     if (!started || externalPaused || view.phase !== 'running') return;
     let frame: number;
     let previous = performance.now();
     function tick(now: number) {
+      if (document.hidden) return;
       try {
         game.advance(Math.max(0, now - previous));
       } catch {
@@ -95,6 +103,7 @@ export function P1Game({
       if (next.phase === 'running') frame = requestAnimationFrame(tick);
     }
     function pause() {
+      if (focusManagedExternally) return;
       game.pause();
       setView(game.snapshot());
     }
@@ -113,7 +122,7 @@ export function P1Game({
       window.removeEventListener('blur', pause);
       document.removeEventListener('visibilitychange', visibility);
     };
-  }, [externalPaused, game, started, view.phase]);
+  }, [externalPaused, focusManagedExternally, game, started, view.phase]);
 
   return (
     <section
@@ -122,7 +131,13 @@ export function P1Game({
       tabIndex={0}
       aria-label="游戏区"
       onKeyDown={(event) => {
-        if (!started || !('steer' in game) || event.target !== event.currentTarget) return;
+        if (
+          externalPaused ||
+          !started ||
+          !('steer' in game) ||
+          event.target !== event.currentTarget
+        )
+          return;
         const direction = directions[event.key];
         if (direction) {
           event.preventDefault();
@@ -140,7 +155,7 @@ export function P1Game({
       </div>
       {'body' in view ? (
         <>
-          <p>开始后用方向键移动。收集亮黄病毒，避开墙壁、障碍和蛇身。</p>
+          <p>用方向键收集 {P1_RULES.snakeTarget} 个病毒。撞到墙壁、障碍或蛇身时结束。</p>
           <div
             className="p1-snake"
             aria-label="贪吃蛇棋盘"
@@ -166,14 +181,17 @@ export function P1Game({
         </>
       ) : (
         <>
-          <p>目标：{categoryLabels[view.category]}。答对 +2 分，点错 −1 分。</p>
+          <p>
+            目标：{categoryLabels[view.category]}。答对 +1 分，点错 −1 分，最低 0 分。计时结束达到{' '}
+            {P1_RULES.wordTarget} 分即成功。
+          </p>
           <div className="p1-words">
             {Array.from({ length: 9 }, (_, index) => {
               const word = view.word;
               return word?.slot === index && 'hit' in game ? (
                 <button
                   key={index}
-                  disabled={!started || view.phase !== 'running'}
+                  disabled={externalPaused || !started || view.phase !== 'running'}
                   onClick={() => update(() => game.hit(word.id))}
                 >
                   {word.label}
@@ -188,6 +206,7 @@ export function P1Game({
       <div className="p1-actions">
         {!started && view.phase !== 'finished' && (
           <button
+            disabled={externalPaused}
             onClick={() => {
               setStarted(true);
               if (kind === 'snake') gameArea.current?.focus({ preventScroll: true });
@@ -196,13 +215,14 @@ export function P1Game({
             开始挑战
           </button>
         )}
-        {started && view.phase === 'running' && (
+        {started && !externalPaused && view.phase === 'running' && (
           <button onClick={() => update(game.pause)}>暂停</button>
         )}
         {view.phase === 'paused' && (
           <button
+            disabled={externalPaused}
             onClick={(event) => {
-              if (document.hidden) return;
+              if (document.hidden || externalPaused) return;
               update(game.resume);
               event.currentTarget.closest('section')?.focus();
             }}
@@ -213,16 +233,9 @@ export function P1Game({
         {view.phase !== 'finished' && (
           <button onClick={() => update(() => game.finish('aborted'))}>退出本局</button>
         )}
-        {view.reason && (
+        {status && (
           <p role="status">
-            {
-              {
-                completed: '本局结束',
-                timeout: '时间到',
-                aborted: '已退出',
-                error: '发生异常，本局已终止',
-              }[view.reason]
-            }
+            {resultMessage(kind, { status, outcome, elapsedMs: view.elapsedMs, score: view.score })}
           </p>
         )}
       </div>
