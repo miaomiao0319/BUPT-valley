@@ -21,18 +21,25 @@ export function createWordWhack(seed: number, target?: WordCategory) {
   const random = seededRandom(seed);
   const life = createP1Lifecycle();
   const category = target ?? categories[Math.floor(random() * categories.length)]!;
+  const distractors = categories.filter((value) => value !== category);
+  const targetSlots = Array.from(
+    { length: P1_RULES.wordSeconds },
+    (_, index) => index < Math.ceil(P1_RULES.wordSeconds / 2),
+  );
+  for (let index = targetSlots.length - 1; index > 0; index--) {
+    const swap = Math.floor(random() * (index + 1));
+    [targetSlots[index], targetSlots[swap]] = [targetSlots[swap]!, targetSlots[index]!];
+  }
+  const categorySequence = targetSlots.map((isTarget) =>
+    isTarget ? category : distractors[Math.floor(random() * distractors.length)]!,
+  );
   let word: { id: number; label: string; slot: number; category: WordCategory } | null = null;
   let sequence = 0;
   let nextSpawn = spawnMs;
   let score = 0;
   const hits: boolean[] = [];
   function spawn() {
-    const kind =
-      random() < 0.5
-        ? category
-        : categories.filter((value) => value !== category)[
-            Math.floor(random() * (categories.length - 1))
-          ]!;
+    const kind = categorySequence[sequence]!;
     const words = wordBank[kind];
     word = {
       id: ++sequence,

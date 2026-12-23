@@ -1,5 +1,11 @@
 # D 模块交接记录
 
+## PR #26 · 英语出词公平性复审修复
+
+- 每局在开场使用原有种子随机数生成器洗牌，固定 45 个位置中 23 个是目标词、22 个是干扰词。开场选定完整类别序列，词和位置仍按种子生成。命中、漏点及暂停均不参与随机抽取。
+- B 报告的种子 14089 和 2196376249 各有 23 个目标词，只点目标词时均以 23 分在第 45 秒结束。种子 0 到 9999 每局均验证 45 个词位及 23 个目标词。
+- 沿用 B 的 45 秒、10 分门槛、原始计分与结果接口。旧版和本版的同一随机种子会有不同的出词序列，本版内部可确定复现。
+
 ## D-FINAL-01 至 D-FINAL-06 · V1 最终联调
 
 - App 正式业务使用 `createP1Gameplay`，从 B 拿到 `P1ChallengeConfig`。邀请使用 `invitationForChallenge(courseName, config)`。接受后取得存档独占权并保存检查点，确认提交后才调用 B 的 `confirmChallengeCheckpoint`、管理器 `initializeFormal(config)`、注册 `onFinished` 和 `start()`。用 MiniGameHost 展示，P1 玩家再点击开始挑战。结果保留四个身份字段、整数有效毫秒、原始分数、outcome 和 status。

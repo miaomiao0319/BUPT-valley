@@ -130,3 +130,64 @@ test('word manager rejects inflated traces and accepts genuine timeout failures'
   });
   expect(manager.getResult()).toMatchObject({ outcome: 'failure', status: 'timeout' });
 });
+
+test.each([14089, 2196376249])(
+  'formerly unfair seed %i can finish with all 23 target hits',
+  (seed) => {
+    const game = createWordWhack(seed);
+    let targets = 0;
+    for (let i = 0; i < P1_RULES.wordSeconds; i++) {
+      const { word, category } = game.snapshot();
+      expect(word?.id).toBe(i + 1);
+      if (word && word.category === category) {
+        targets++;
+        game.hit(word.id);
+      }
+      game.advance(1000);
+    }
+    expect(targets).toBe(23);
+    const final = game.snapshot();
+    expect(final).toMatchObject({ elapsedMs: 45000, reason: 'timeout', word: null, score: 23 });
+    expect(final.score).toBeGreaterThanOrEqual(P1_RULES.wordTarget);
+    expect(wordScore(final.hits)).toEqual({ ok: true, data: 23 });
+  },
+);
+
+test('10,000 seeds each provide exactly 23 target words across 45 slots', () => {
+  let min = Infinity;
+  let max = 0;
+  for (let seed = 0; seed < 10000; seed++) {
+    const game = createWordWhack(seed);
+    let targets = 0;
+    for (let i = 0; i < P1_RULES.wordSeconds; i++) {
+      const { word, category } = game.snapshot();
+      if (word?.id !== i + 1) throw new Error(`Missing word ${i + 1} at seed ${seed}`);
+      if (word.category === category) targets++;
+      game.advance(1000);
+    }
+    const end = game.snapshot();
+    if (end.word || end.reason !== 'timeout')
+      throw new Error(`Invalid terminal slot at seed ${seed}`);
+    min = Math.min(min, targets);
+    max = Math.max(max, targets);
+  }
+  expect({ min, max }).toEqual({ min: 23, max: 23 });
+});
+
+test('seeded category, word and position sequence ignores hit decisions, pause and frame splits', () => {
+  const straight = createWordWhack(2196376249);
+  const varied = createWordWhack(2196376249);
+  const category = straight.snapshot().category;
+  for (let i = 0; i < P1_RULES.wordSeconds; i++) {
+    const word = straight.snapshot().word!;
+    expect(varied.snapshot()).toMatchObject({ word, category });
+    if (i % 2 === 0) varied.hit(word.id);
+    varied.advance(137);
+    varied.pause();
+    varied.advance(11000);
+    varied.resume();
+    varied.advance(863);
+    straight.advance(1000);
+  }
+  expect(varied.snapshot()).toMatchObject({ word: null, elapsedMs: 45000, reason: 'timeout' });
+});
