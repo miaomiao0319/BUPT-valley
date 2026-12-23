@@ -715,7 +715,7 @@ describe('v1.0.0 integration (B createP1Gameplay + 4 courses + board/outfits + v
     fireEvent.click(screen.getByRole('button', { name: '继续游戏' }));
     await waitFor(() => expect(app.getMode()).toBe('EXPLORING'));
 
-    fireEvent.click(screen.getByRole('button', { name: /课程签到/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /课程签到/ }));
     expect(await screen.findByRole('dialog', { name: '课堂选择' })).toBeTruthy();
     expect(screen.queryByText(/知识 \+30/)).toBeNull();
     expect(app.getMode()).toBe('DIALOGUE');
