@@ -23,3 +23,16 @@ test('forward collision does not turn into sideways movement', () => {
     z: -0.03,
   });
 });
+
+test('first-person stair stepping is not blocked by tiny lateral deflection', () => {
+  expect(preventSidewaysSlide({ x: 0, z: -1 }, { x: 0.004, y: -0.01, z: -0.1 })).toEqual({
+    x: 0.004,
+    y: -0.01,
+    z: -0.1,
+  });
+  expect(preventSidewaysSlide({ x: 0, z: -1 }, { x: 0.02, y: -0.16, z: -0.1 })).toEqual({
+    x: 0.02,
+    y: -0.16,
+    z: -0.1,
+  });
+});

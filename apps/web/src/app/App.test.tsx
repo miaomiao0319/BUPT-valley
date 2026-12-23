@@ -42,10 +42,10 @@ test('mounts and unmounts the prototype', () => {
 });
 test('offers a location map and switches perspective without a building selector', async () => {
   render(<App debug />);
-  const firstPerson = await screen.findByRole('button', { name: '第一人称' });
+  const firstPerson = await screen.findByRole('button', { name: '第一视角' });
   expect(screen.queryByRole('button', { name: '查看建筑' })).toBeNull();
   fireEvent.click(firstPerson);
-  expect(screen.getByRole('button', { name: '第三人称' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '第三视角' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '全校总览' }));
   const map = screen.getByRole('img', { name: '校园地图和当前位置' });
   expect(map.querySelector('[aria-label="当前位置"]')?.getAttribute('transform')).toBe(

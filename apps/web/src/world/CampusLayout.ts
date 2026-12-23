@@ -4,6 +4,7 @@ export type Rect = readonly [left: number, top: number, right: number, bottom: n
 export type MapPoint = readonly [x: number, z: number];
 export type BuildingKind =
   | 'teaching'
+  | 'library'
   | 'public'
   | 'student'
   | 'staff'
@@ -160,7 +161,8 @@ export const sites: CampusSite[] = [
       [1487, 315, 1532, 377],
     ],
     approach: [1440, 631],
-    height: 12,
+    kind: 'library',
+    height: 16,
   },
   {
     id: 'flavor',
