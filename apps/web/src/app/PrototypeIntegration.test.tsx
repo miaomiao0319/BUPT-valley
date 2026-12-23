@@ -118,6 +118,9 @@ test.each(['exit', 'reload', 'failed-reload', 'lost-receipt', 'lost-receipt-conf
       );
     });
     fireEvent.keyDown(window, { key: 'e' });
+    const studyBtn = await screen.findByRole('button', { name: /继续听课/ });
+    await waitFor(() => expect(studyBtn.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(studyBtn);
     await waitFor(() =>
       expect(screen.getByRole('button', { name: '接受挑战' }).hasAttribute('disabled')).toBe(false),
     );
@@ -298,6 +301,9 @@ test('connects gameplay, practice mode and the local checkpoint', async () => {
   });
   expect(screen.getByRole('button', { name: /课程签到/ })).toBeTruthy();
   fireEvent.keyDown(window, { key: 'e' });
+  const studyBtn = await screen.findByRole('button', { name: /继续听课/ });
+  await waitFor(() => expect(studyBtn.hasAttribute('disabled')).toBe(false));
+  fireEvent.click(studyBtn);
   await screen.findByRole('button', { name: '接受挑战' });
   await waitFor(() =>
     expect(screen.getByRole('button', { name: '接受挑战' }).hasAttribute('disabled')).toBe(false),

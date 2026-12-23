@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
+  actionStamp,
   attendanceInfo,
-  createP1Gameplay,
+  createV1Gameplay,
+  eventBoard,
+  eventMarkers,
   gameIdFor,
+  isFeatured,
   P1_RULES,
+  pendingLesson,
   prepareRecovery,
   petInfo,
+  TERM_RULES,
   type P1ChallengeConfig,
   type PetAction,
   type PetId,
@@ -19,7 +25,9 @@ import {
   type AccountServices,
 } from './AccountCloudCoordinator';
 import { AccountCloudModal } from './AccountCloudModal';
+import { AvatarSwitchModal } from './AvatarSwitchModal';
 import { NewGameSetupModal, type NewGameSetupResult } from './NewGameSetupModal';
+import { PLAYER_AVATARS, type PlayerAvatarId } from '../world/PlayerAvatarCatalog';
 import { createSoundEffects } from '../infrastructure/soundEffects';
 import { MiniGameManager, defaultChallengeOptions } from '../minigames/MiniGameManager';
 import { MiniGameHost } from '../minigames/MiniGameHost';
@@ -32,6 +40,7 @@ import {
   buildOutfitView,
   buildSemesterSummary,
   findOutfitStyle,
+  placeLabel,
 } from '../gameplay/p1/p1Features';
 import type { GameApplication } from './GameApplication';
 import {
@@ -53,6 +62,19 @@ import {
 } from '../ui/CampusOverlays';
 const time = (minute: number) =>
   `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+
+function persistedFingerprint(s: Snapshot): string {
+  return JSON.stringify({
+    d: s.clock.day,
+    m: s.clock.minuteOfDay,
+    r: s.resources,
+    c: s.courses,
+    p: s.pets,
+    k: s.campus,
+    u: s.profile,
+    s: s.semester,
+  });
+}
 
 export function PrototypeIntegration({
   application,
@@ -76,6 +98,7 @@ export function PrototypeIntegration({
     | 'board'
     | 'shop'
     | 'wardrobe'
+    | 'avatar'
     | 'practice'
     | null
   >(null);
@@ -94,10 +117,30 @@ export function PrototypeIntegration({
   const [loading, setLoading] = useState(false);
   const [readError, setReadError] = useState<SaveView['errorCode']>();
   const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(false);
+  const stateVersionRef = useRef(0);
+  const suppressDirtyRef = useRef(false);
+  const lastObservedRef = useRef<string>('');
+  const autoSaveRef = useRef<() => Promise<void>>(async () => {});
   const [resultClosed, setResultClosed] = useState(false);
   const sleepTime = useRef({ day: 0, minuteOfDay: 0 });
+  const [lifeConfirm, setLifeConfirm] = useState<{
+    kind: 'rest' | 'meal';
+    locationId: string;
+    stamp: string;
+    duration: 30 | 60 | 120;
+    error: string;
+  } | null>(null);
+  const [lessonChoice, setLessonChoice] = useState<{
+    sessionId: string;
+    semesterId: string;
+    error: string;
+  } | null>(null);
+  const [lessonHidden, setLessonHidden] = useState(false);
+  const seenEventIdsRef = useRef<Set<string>>(new Set());
+  const [eventPopupId, setEventPopupId] = useState<string | null>(null);
   const [gameplay] = useState(() => {
-    const result = createP1Gameplay();
+    const result = createV1Gameplay();
     if (!result.ok) throw new Error('Unable to initialize gameplay');
     return result.data;
   });
@@ -271,6 +314,7 @@ export function PrototypeIntegration({
         saveErrorRef.current = null;
         setSaveError(null);
         setReadError(undefined);
+        dirtyRef.current = false;
         setDirty(false);
         setStatus('尚未保存');
         setConfirmReload(false);
@@ -306,9 +350,47 @@ export function PrototypeIntegration({
     };
   }, [accountServices, debug, handleSessionChange, services.auth]);
 
+  const syncCampusEvents = useCallback(() => {
+    const latest = gameplay.stateReader.getState();
+    application.setEventMarkers?.(started ? eventMarkers(latest) : []);
+    const activeEvents = eventBoard(latest);
+    setEventPopupId((cur) => {
+      if (cur && activeEvents.some((item) => item.id === cur)) return cur;
+      if (
+        !started ||
+        application.getMode() !== 'EXPLORING' ||
+        busyRef.current ||
+        saveErrorRef.current ||
+        challengeRef.current ||
+        pendingLesson(latest) !== null
+      ) {
+        return null;
+      }
+      const unseen = activeEvents.find((item) => !seenEventIdsRef.current.has(item.id));
+      if (!unseen) return null;
+      seenEventIdsRef.current.add(unseen.id);
+      return unseen.id;
+    });
+  }, [application, gameplay, started]);
+
+  useEffect(() => {
+    application.setEventMarkers?.(started ? eventMarkers(snapshot) : []);
+  }, [application, snapshot, started]);
+
+  useEffect(
+    () =>
+      application.subscribeMode(() => {
+        if (application.getMode() === 'EXPLORING') syncCampusEvents();
+      }),
+    [application, syncCampusEvents],
+  );
+
   useEffect(() =>
     gameplay.subscribeEvents((event) => {
       if (event.type === 'dorm.lateReturn') setNotice('已过 22:00，请尽早休息');
+      if (event.type === 'campus.activated' || event.type === 'campus.expired') {
+        syncCampusEvents();
+      }
       if (event.type === 'pet.followChanged') {
         application.syncFollowingPet?.(gameplay.stateReader.getState().pets.following);
       }
@@ -352,6 +434,7 @@ export function PrototypeIntegration({
       setStatus('保存失败：场景未就绪');
       return false;
     }
+    const savingVersion = stateVersionRef.current;
     const request = pendingWrite.current ?? {
       saveId: slot.current.id,
       name: slot.current.name,
@@ -384,8 +467,17 @@ export function PrototypeIntegration({
     setSaveError(null);
     saveErrorRef.current = null;
     setRevision(result.data.revision);
-    setDirty(false);
-    setStatus('上次保存成功');
+    const savedAt = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    if (stateVersionRef.current === savingVersion) {
+      lastObservedRef.current = persistedFingerprint(gameplay.stateReader.getState());
+      dirtyRef.current = false;
+      setDirty(false);
+    } else {
+      dirtyRef.current = true;
+      setDirty(true);
+      saveQueued.current = true;
+    }
+    setStatus(`上次保存成功（${savedAt}）`);
     return true;
   }, [application, gameplay, repository]);
 
@@ -558,8 +650,10 @@ export function PrototypeIntegration({
         uncertainWrite.current = false;
         saveErrorRef.current = null;
         setSaveError(null);
+        lastObservedRef.current = persistedFingerprint(gameplay.stateReader.getState());
+        dirtyRef.current = false;
         setDirty(false);
-        setStatus('上次保存成功');
+        setStatus(`上次保存成功（${new Date().toLocaleTimeString('zh-CN', { hour12: false })}）`);
         if (challengePhase.current === 'checkpoint') startSavedChallenge();
         else if (challengePhase.current === 'reward') {
           setChallengeSave('saved');
@@ -638,6 +732,17 @@ export function PrototypeIntegration({
     setOffer(sessionId);
   }
 
+  function openLessonChoice(sessionId: string, semesterId: string) {
+    setPanel(null);
+    setCampusUiKey((n) => n + 1);
+    if (application.getMode() === 'MENU') {
+      application.setMode('EXPLORING');
+    }
+    application.setMode('DIALOGUE');
+    setLessonChoice({ sessionId, semesterId, error: '' });
+    setLessonHidden(false);
+  }
+
   function checkIn() {
     if (application.getMode() !== 'EXPLORING' || busyRef.current || saveErrorRef.current) return;
     const locationId = currentLocation();
@@ -657,9 +762,42 @@ export function PrototypeIntegration({
       setNotice(lifeError(result.error.code));
       return;
     }
-    setNotice(`签到成功，知识 +${result.data.knowledgeGained}`);
-    if (result.data.offer) {
-      enterChallengeDialogue(session.sessionId);
+    const after = gameplay.stateReader.getState();
+    if (after.modelVersion === 4 && !after.legacyTerm) {
+      setNotice(result.data.duplicate ? '已完成本场签到' : '签到成功，请选择继续听课或离开教室');
+      const pending = pendingLesson(after);
+      if (pending) openLessonChoice(pending, after.semester.semesterId);
+    } else {
+      setNotice(`签到成功，知识 +${result.data.knowledgeGained}`);
+      if (result.data.offer) {
+        enterChallengeDialogue(session.sessionId);
+      }
+    }
+    void autoSave();
+  }
+
+  function handleChooseLesson(choice: 'study' | 'leave') {
+    if (!lessonChoice || busyRef.current || saveErrorRef.current) return;
+    const { sessionId, semesterId } = lessonChoice;
+    const result = gameplay.commands.chooseLesson(sessionId, choice, semesterId);
+    if (!result.ok) {
+      sound.play('fail');
+      setLessonChoice((cur) => (cur ? { ...cur, error: lifeError(result.error.code) } : null));
+      return;
+    }
+    setLessonChoice(null);
+    setLessonHidden(false);
+    if (choice === 'study') {
+      sound.play('reward');
+      setNotice(`听课完成，知识 +${result.data.knowledgeGained}`);
+      if (result.data.offer) {
+        enterChallengeDialogue(sessionId);
+      } else {
+        application.setMode('EXPLORING');
+      }
+    } else {
+      setNotice('已离开教室（保留出勤记录）');
+      application.setMode('EXPLORING');
     }
     void autoSave();
   }
@@ -669,6 +807,18 @@ export function PrototypeIntegration({
     const locationId = explicitLocationId ?? currentLocation();
     if (!locationId) {
       setNotice('请先接近对应地点');
+      return;
+    }
+    const now = gameplay.stateReader.getState();
+    if (now.modelVersion === 4 && !now.legacyTerm) {
+      application.setMode('MENU');
+      setLifeConfirm({
+        kind: action,
+        locationId,
+        stamp: actionStamp(now),
+        duration: 60,
+        error: '',
+      });
       return;
     }
     const result =
@@ -682,6 +832,61 @@ export function PrototypeIntegration({
       if (action === 'meal') sound.play('reward');
       void autoSave();
     }
+  }
+
+  function confirmLifeAction() {
+    if (!lifeConfirm || busyRef.current || saveErrorRef.current) return;
+    const result =
+      lifeConfirm.kind === 'meal'
+        ? gameplay.commands.buyFood(
+            'meal',
+            { locationId: lifeConfirm.locationId },
+            lifeConfirm.stamp,
+          )
+        : gameplay.commands.rest(
+            { locationId: lifeConfirm.locationId },
+            lifeConfirm.duration,
+            lifeConfirm.stamp,
+          );
+    if (!result.ok) {
+      const msg = lifeError(result.error.code);
+      sound.play('fail');
+      setNotice(msg);
+      setLifeConfirm((cur) => (cur ? { ...cur, error: msg } : null));
+      return;
+    }
+    const delta = result.data.actualDelta;
+    const msg =
+      lifeConfirm.kind === 'meal'
+        ? `用餐成功，饱腹 ${delta.hunger >= 0 ? '+' : ''}${delta.hunger}，邮币 ${delta.coins}`
+        : `休息 ${lifeConfirm.duration} 分钟，体力 +${delta.energy}`;
+    sound.play('reward');
+    setNotice(msg);
+    setLifeConfirm(null);
+    application.setMode('EXPLORING');
+    void autoSave();
+  }
+
+  function handleSwitchBaseModel(baseModelId: PlayerAvatarId) {
+    if (busyRef.current || saveErrorRef.current) {
+      return { ok: false, message: '当前正在保存中，请稍后再试。' };
+    }
+    const result = gameplay.commands.setBaseModel(baseModelId);
+    if (!result.ok) {
+      const msg = lifeError(result.error.code);
+      sound.play('fail');
+      setNotice(msg);
+      return { ok: false, message: msg };
+    }
+    if (!result.data.changed) {
+      return { ok: true, message: '当前已是该角色形象。' };
+    }
+    const spec = PLAYER_AVATARS.find((item) => item.id === baseModelId);
+    const label = spec?.name ?? baseModelId;
+    sound.play('reward');
+    setNotice(`已切换角色形象为「${label}」`);
+    void autoSave();
+    return { ok: true, message: `已切换为「${label}」并保存。` };
   }
 
   function handlePetAction(action: PetAction, petId: PetId) {
@@ -886,7 +1091,13 @@ export function PrototypeIntegration({
         setStatus('读取失败：位置无效');
         return false;
       }
-      const restored = gameplay.restoreSnapshot(prepared.data, true);
+      suppressDirtyRef.current = true;
+      let restored;
+      try {
+        restored = gameplay.restoreSnapshot(prepared.data, true);
+      } finally {
+        suppressDirtyRef.current = false;
+      }
       if (!restored.ok) {
         application.restoreWorldSnapshot(oldWorld);
         application.setMode('EXPLORING');
@@ -895,15 +1106,18 @@ export function PrototypeIntegration({
         return false;
       }
       slot.current = { id, name: loaded.data.name };
-      const restoredProfile = gameplay.stateReader.getState().profile;
+      const restoredState = gameplay.stateReader.getState();
+      lastObservedRef.current = persistedFingerprint(restoredState);
+      const restoredProfile = restoredState.profile;
       application.setPlayerBaseModel?.(restoredProfile.baseModelId);
       const restoredOutfit = findOutfitStyle(restoredProfile.equippedOutfitId);
       application.setPlayerOutfit?.(restoredOutfit.color, restoredOutfit.trimColor);
       application.exitPhotoMode?.();
-      application.syncFollowingPet?.(gameplay.stateReader.getState().pets.following, {
+      application.syncFollowingPet?.(restoredState.pets.following, {
         reposition: true,
         resetHome: true,
       });
+      dirtyRef.current = false;
       setDirty(false);
       setReadError(undefined);
       setStarted(true);
@@ -924,7 +1138,7 @@ export function PrototypeIntegration({
           record.challengeStatus === 'in-progress' || record.challengeStatus === 'offered',
       );
       const loadedVersion = (loaded.data.data.game as { modelVersion?: number }).modelVersion;
-      const needsUpgrade = loadedVersion === 1 || loadedVersion === 2;
+      const needsUpgrade = loadedVersion === 1 || loadedVersion === 2 || loadedVersion === 3;
       let persisted = true;
       if (interrupted || needsUpgrade) {
         try {
@@ -945,7 +1159,24 @@ export function PrototypeIntegration({
       setGameOpen(false);
       setChallengeSave('idle');
       setConfirmReload(false);
-      application.setMode('EXPLORING');
+      setLifeConfirm(null);
+      seenEventIdsRef.current.clear();
+      setEventPopupId(null);
+      const restoredPending = pendingLesson(restoredState);
+      if (restoredPending) {
+        setLessonChoice({
+          sessionId: restoredPending,
+          semesterId: restoredState.semester.semesterId,
+          error: '',
+        });
+        setLessonHidden(false);
+        application.setMode('EXPLORING');
+        application.setMode('DIALOGUE');
+      } else {
+        setLessonChoice(null);
+        setLessonHidden(false);
+        application.setMode('EXPLORING');
+      }
       releaseLock.current?.();
       releaseLock.current = null;
       return true;
@@ -1039,7 +1270,39 @@ export function PrototypeIntegration({
       };
     }
   }, [application, started, refresh]);
-  useEffect(() => gameplay.stateReader.subscribe(() => setDirty(true)), [gameplay]);
+  autoSaveRef.current = autoSave;
+  useEffect(() => {
+    lastObservedRef.current = persistedFingerprint(gameplay.stateReader.getState());
+    return gameplay.stateReader.subscribe(() => {
+      const nextFp = persistedFingerprint(gameplay.stateReader.getState());
+      const prevFp = lastObservedRef.current;
+      lastObservedRef.current = nextFp;
+      if (suppressDirtyRef.current) return;
+      if (prevFp && prevFp === nextFp) return;
+      stateVersionRef.current += 1;
+      dirtyRef.current = true;
+      setDirty(true);
+    });
+  }, [gameplay]);
+  useEffect(() => application.subscribeInteractionLocation(() => setNotice('')), [application]);
+  useEffect(() => {
+    if (!started) return;
+    const timer = window.setInterval(() => {
+      if (
+        !dirtyRef.current ||
+        busyRef.current ||
+        saveErrorRef.current ||
+        challengeRef.current ||
+        gameOpen ||
+        offer ||
+        application.getMode() !== 'EXPLORING'
+      ) {
+        return;
+      }
+      void autoSaveRef.current();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [application, gameOpen, offer, started]);
   useEffect(() => {
     if (!started || !location || mode !== 'EXPLORING' || application.isFocusPaused()) return;
     gameplay.commands.enterLocation({ locationId: location.businessLocationId });
@@ -1058,11 +1321,35 @@ export function PrototypeIntegration({
   }
   async function newGame(): Promise<'completed' | 'failed'> {
     if (busyRef.current) return 'failed';
-    if (!slot.current.id)
+    if (!debug) {
+      const fresh = createV1Gameplay();
+      if (fresh.ok) {
+        suppressDirtyRef.current = true;
+        try {
+          gameplay.restoreSnapshot(fresh.data.getSnapshot(), true);
+        } finally {
+          suppressDirtyRef.current = false;
+        }
+        const freshState = gameplay.stateReader.getState();
+        lastObservedRef.current = persistedFingerprint(freshState);
+        application.setPlayerBaseModel?.(freshState.profile.baseModelId);
+        const spec = findOutfitStyle(freshState.profile.equippedOutfitId);
+        application.setPlayerOutfit?.(spec.color, spec.trimColor);
+      }
+    }
+    setLifeConfirm(null);
+    setLessonChoice(null);
+    setLessonHidden(false);
+    seenEventIdsRef.current.clear();
+    setEventPopupId(null);
+    if (!slot.current.id || (!debug && revisionRef.current !== null)) {
       slot.current = {
         id: crypto.randomUUID(),
         name: '沙河校区 · ' + new Date().toLocaleString('zh-CN'),
       };
+      revisionRef.current = null;
+      setRevision(null);
+    }
     if (saveErrorRef.current) await retryAutoSave();
     else await autoSave();
     if (revisionRef.current === null) {
@@ -1076,17 +1363,29 @@ export function PrototypeIntegration({
   }
   async function newGameWithSetup(setup: NewGameSetupResult): Promise<void> {
     if (busyRef.current) return;
-    const fresh = createP1Gameplay({
+    const fresh = createV1Gameplay({
       nickname: setup.nickname,
       baseModelId: setup.baseModelId,
       timetable: setup.timetable,
     });
     if (!fresh.ok) return;
-    gameplay.restoreSnapshot(fresh.data.getSnapshot(), true);
-    const createdProfile = gameplay.stateReader.getState().profile;
+    suppressDirtyRef.current = true;
+    try {
+      gameplay.restoreSnapshot(fresh.data.getSnapshot(), true);
+    } finally {
+      suppressDirtyRef.current = false;
+    }
+    const createdState = gameplay.stateReader.getState();
+    lastObservedRef.current = persistedFingerprint(createdState);
+    const createdProfile = createdState.profile;
     application.setPlayerBaseModel?.(createdProfile.baseModelId);
     const spec = findOutfitStyle(createdProfile.equippedOutfitId);
     application.setPlayerOutfit?.(spec.color, spec.trimColor);
+    setLifeConfirm(null);
+    setLessonChoice(null);
+    setLessonHidden(false);
+    seenEventIdsRef.current.clear();
+    setEventPopupId(null);
     slot.current = {
       id: crypto.randomUUID(),
       name: `${setup.nickname} · 沙河校区`,
@@ -1120,11 +1419,16 @@ export function PrototypeIntegration({
       INSUFFICIENT_ENERGY: '体力不足，请回宿舍睡觉',
       INSUFFICIENT_HUNGER: '饥饿值不足，请先去食堂用餐',
       STALE_CLOCK: '时间已变化，请重新确认',
+      INVALID_DURATION: '休息时长无效',
+      TERM_OVERRUN: '操作耗时将超过第 7 天午夜，请缩短时长或选择睡觉结算',
+      NO_PENDING_LESSON: '当前没有待选择的课堂',
+      UNKNOWN_BASE_MODEL: '无效的角色形象',
+      SEMESTER_COMPLETED: '本学期已结算，无法执行此操作',
       WRONG_LOCATION: '请前往对应地点',
       DAILY_LIMIT: '今日已达上限',
       SESSION_NOT_FOUND: '课程场次不存在',
       ATTENDANCE_CLOSED: '当前不在该课程的点名签到窗口内',
-      CHALLENGE_BUSY: '请先完成当前课堂挑战',
+      CHALLENGE_BUSY: '请先完成当前课堂选择或挑战',
       NOT_ABSENT: '该课程并非缺勤状态，无法补签',
       NOT_PENDING: '该课程非待签到状态，无法请假',
       SESSION_EXPIRED: '该课程签到窗口已过，无法请假',
@@ -1238,9 +1542,18 @@ export function PrototypeIntegration({
       const sessionId = commandId.slice('checkin:'.length);
       const res = gameplay.commands.checkIn(sessionId, { locationId });
       if (res.ok) {
-        okMessage = `签到成功，知识 +${res.data.knowledgeGained}`;
-        if (res.data.offer) {
-          enterChallengeDialogue(sessionId);
+        const after = gameplay.stateReader.getState();
+        if (after.modelVersion === 4 && !after.legacyTerm) {
+          okMessage = res.data.duplicate ? '已完成本场签到' : '签到成功，请选择继续听课或离开教室';
+          const pending = pendingLesson(after);
+          if (pending) {
+            openLessonChoice(pending, after.semester.semesterId);
+          }
+        } else {
+          okMessage = `签到成功，知识 +${res.data.knowledgeGained}`;
+          if (res.data.offer) {
+            enterChallengeDialogue(sessionId);
+          }
         }
       } else {
         errCode = res.error.code;
@@ -1307,6 +1620,8 @@ export function PrototypeIntegration({
     const message = okMessage ?? '操作成功';
     sound.play('reward');
     setNotice(message);
+    stateVersionRef.current += 1;
+    dirtyRef.current = true;
     setDirty(true);
     if (!busyRef.current && slot.current.id) void autoSave();
     return { ok: true, message };
@@ -1559,16 +1874,25 @@ export function PrototypeIntegration({
         </section>
       </div>
     );
+  if (panel === 'avatar')
+    return (
+      <AvatarSwitchModal
+        currentBaseModelId={snapshot.profile.baseModelId}
+        onSelect={handleSwitchBaseModel}
+        onClose={resume}
+      />
+    );
   if (panel === 'menu')
     return (
       <GameMenu
         onResume={resume}
         onClose={resume}
-        challengeActive={!!challenge}
+        challengeActive={!!challenge || !!lessonChoice}
         saveStatus={view.status}
         onSave={manage}
         onLoad={manage}
         onAccount={() => setPanel('account')}
+        onAvatar={() => setPanel('avatar')}
         onShop={() => setPanel('shop')}
         onWardrobe={() => setPanel('wardrobe')}
         onPractice={() => setPanel('practice')}
@@ -1579,6 +1903,57 @@ export function PrototypeIntegration({
           if (nextSettings.soundEnabled) sound.play('click');
         }}
       />
+    );
+  if (lifeConfirm)
+    return (
+      <div className="prototype-game">
+        <section
+          className="prototype-game-card"
+          role="dialog"
+          aria-label={lifeConfirm.kind === 'meal' ? '用餐确认' : '休息确认'}
+        >
+          <h2>{lifeConfirm.kind === 'meal' ? '食堂用餐确认' : '宿舍休息确认'}</h2>
+          {lifeConfirm.kind === 'meal' ? (
+            <p>预计耗时 60 分钟，消耗 10 邮币，恢复 35 饱腹（先按 60 分钟结算自然饱腹消耗）。</p>
+          ) : (
+            <>
+              <p>选择休息时长（当前体力 {snapshot.resources.energy}/100）：</p>
+              <div className="prototype-practice-list" role="radiogroup" aria-label="休息时长">
+                {([30, 60, 120] as const).map((minutes) => (
+                  <button
+                    key={minutes}
+                    type="button"
+                    role="radio"
+                    aria-checked={lifeConfirm.duration === minutes}
+                    onClick={() =>
+                      setLifeConfirm((cur) =>
+                        cur ? { ...cur, duration: minutes, error: '' } : null,
+                      )
+                    }
+                  >
+                    休息 {minutes} 分钟（体力 +{minutes / 2}）
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          {lifeConfirm.error && <p role="alert">{lifeConfirm.error}</p>}
+          <div className="prototype-practice-list">
+            <button
+              type="button"
+              onClick={() => {
+                setLifeConfirm(null);
+                resume();
+              }}
+            >
+              取消
+            </button>
+            <button type="button" disabled={busy} onClick={confirmLifeAction}>
+              {lifeConfirm.kind === 'meal' ? '确认用餐' : '确认休息'}
+            </button>
+          </div>
+        </section>
+      </div>
     );
   if (panel === 'sleep')
     return (
@@ -1887,9 +2262,19 @@ export function PrototypeIntegration({
               睡觉
             </button>
           )}
+          {(() => {
+            const locationEvent = eventBoard(snapshot).find(
+              (item) => !item.global && item.locationId === location.businessLocationId,
+            );
+            return locationEvent ? (
+              <button type="button" onClick={() => setEventPopupId(locationEvent.id)}>
+                查看校园事件
+              </button>
+            ) : null;
+          })()}
         </div>
       )}
-      {mode === 'EXPLORING' && !gameOpen && !offer && (
+      {mode === 'EXPLORING' && !gameOpen && !offer && !lessonChoice && (
         <PetPanel
           view={buildPetView({
             pets: snapshot.pets,
@@ -1907,7 +2292,120 @@ export function PrototypeIntegration({
           onDismissUnlock={() => setBestFriendUnlocked(null)}
         />
       )}
-      {offer && session && !challenge && !busy && !saveError && (
+      {lessonChoice &&
+        !lessonHidden &&
+        (() => {
+          const lessonSession = snapshot.courses.timetable.sessions.find(
+            (item) => item.sessionId === lessonChoice.sessionId,
+          );
+          const courseId = lessonSession?.courseId;
+          const courseName = courseId ? (names.get(courseId) ?? courseId) : '';
+          const studyKnowledge =
+            courseId && courseId in TERM_RULES.courses
+              ? TERM_RULES.courses[courseId as keyof typeof TERM_RULES.courses][1]
+              : 40;
+          return (
+            <div className="prototype-game">
+              <section className="prototype-game-card" role="dialog" aria-label="课堂选择">
+                <h2>{courseName} · 课堂选择</h2>
+                <p>
+                  已完成本场签到。继续听课将消耗 15 体力、推进 90 分钟，获得 +{studyKnowledge}{' '}
+                  课程知识；离开教室将保留出勤记录，不消耗资源。
+                </p>
+                {lessonChoice.error && <p role="alert">{lessonChoice.error}</p>}
+                <div className="prototype-practice-list">
+                  <button type="button" disabled={busy} onClick={() => handleChooseLesson('study')}>
+                    继续听课（-15 体力）
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => handleChooseLesson('leave')}>
+                    离开教室
+                  </button>
+                  <button type="button" onClick={() => setLessonHidden(true)}>
+                    稍后决定
+                  </button>
+                </div>
+              </section>
+            </div>
+          );
+        })()}
+      {lessonChoice && lessonHidden && (
+        <div className="prototype-actions" role="status" aria-label="待选择课堂提醒">
+          <button type="button" onClick={() => setLessonHidden(false)}>
+            返回课堂选择
+          </button>
+        </div>
+      )}
+      {eventPopupId &&
+        mode === 'EXPLORING' &&
+        !lessonChoice &&
+        !offer &&
+        !challenge &&
+        (() => {
+          const activeEvent = eventBoard(snapshot).find((item) => item.id === eventPopupId);
+          if (!activeEvent) return null;
+          const canResolveHere = activeEvent.global || activeEvent.locationId === currentLocId;
+          return (
+            <div className="prototype-game">
+              <section className="prototype-game-card" role="dialog" aria-label="校园随机事件">
+                <h2>校园事件 · {activeEvent.title}</h2>
+                <p>
+                  {activeEvent.global
+                    ? '全校线上事件，当前任意地点均可参与。'
+                    : canResolveHere
+                      ? `你已到达「${placeLabel(activeEvent.locationId)}」，可立即参与或忽略。`
+                      : `该事件位于「${placeLabel(activeEvent.locationId)}」，可打开地图查看感叹号位置后前往参与。`}
+                </p>
+                <div className="prototype-practice-list">
+                  {canResolveHere && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          const res = gameplay.commands.resolveEvent(activeEvent.id, 'join', {
+                            locationId: currentLocId ?? 'shahe-campus',
+                          });
+                          if (res.ok) {
+                            sound.play('reward');
+                            setNotice('已参与校园事件并领取奖励。');
+                            setEventPopupId(null);
+                            void autoSave();
+                          } else {
+                            setNotice(lifeError(res.error.code));
+                          }
+                        }}
+                      >
+                        参加事件
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          const res = gameplay.commands.resolveEvent(activeEvent.id, 'ignore', {
+                            locationId: currentLocId ?? 'shahe-campus',
+                          });
+                          if (res.ok) {
+                            setNotice('已忽略该校园事件。');
+                            setEventPopupId(null);
+                            void autoSave();
+                          } else {
+                            setNotice(lifeError(res.error.code));
+                          }
+                        }}
+                      >
+                        忽略
+                      </button>
+                    </>
+                  )}
+                  <button type="button" onClick={() => setEventPopupId(null)}>
+                    稍后再看
+                  </button>
+                </div>
+              </section>
+            </div>
+          );
+        })()}
+      {offer && session && isFeatured(session.courseId) && !challenge && !busy && !saveError && (
         <ChallengeInvite
           key={offer}
           invitation={(() => {

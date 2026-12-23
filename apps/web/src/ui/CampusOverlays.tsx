@@ -137,6 +137,7 @@ export function GameMenu({
   onLoad,
   onShop,
   onWardrobe,
+  onAvatar,
   onPractice,
   onAccount,
   soundEnabled,
@@ -150,6 +151,7 @@ export function GameMenu({
   onLoad: () => void;
   onShop?: () => void;
   onWardrobe?: () => void;
+  onAvatar?: () => void;
   onPractice?: () => void;
   onAccount?: () => void;
   soundEnabled?: boolean;
@@ -178,6 +180,11 @@ export function GameMenu({
         {onWardrobe && (
           <button disabled={challengeActive} onClick={onWardrobe}>
             我的衣柜
+          </button>
+        )}
+        {onAvatar && (
+          <button disabled={challengeActive} onClick={onAvatar}>
+            更换形象
           </button>
         )}
         {onPractice && (
