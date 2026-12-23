@@ -124,8 +124,13 @@ export function advanceClock(
     (realDeltaMs / 1000) * config.gameMinutesPerRealSecond + fractionalMinute;
   if (!Number.isFinite(accumulatedMinutes)) return failure('INVALID_DELTA');
 
-  let wholeMinutes = Math.floor(accumulatedMinutes);
-  let remainder = accumulatedMinutes - wholeMinutes;
+  // Repeated fractional ticks (e.g. ten 0.1-minute frames) can miss a
+  // minute boundary by a few floating point units.
+  const nearest = Math.round(accumulatedMinutes);
+  const minutes =
+    nearest > 0 && Math.abs(nearest - accumulatedMinutes) < 1e-12 ? nearest : accumulatedMinutes;
+  let wholeMinutes = Math.floor(minutes);
+  let remainder = minutes - wholeMinutes;
   let day = clock.day;
   let minuteOfDay = clock.minuteOfDay;
   let semesterEnded = false;

@@ -119,3 +119,11 @@ Issue/PR：B-P0-03，PR #6（feat/B-P0-03-clock）。
 - 在上传副本 Node 24 执行 node --test apps/web/src/gameplay/*/*.node-test.mjs，127/127。npm run format:check、lint、typecheck、test（Web 199、服务端 16）、build 均通过。构建有大分块提示。另用 C 的 createPlaytestCloudValidator 验证合法 v3 和重复事件记录，分别通过与拒绝。
 - 初测发现六天全事件仍可能不够 60 经验，将最低奖励从 4 调至 5 后通过 32 个种子、全胜与普通失败共 64 个学期。另在独立浏览器试玩页自动执行七天到课、事件、补签卡兑换、模拟挑战结算及新学期。未做真人体验评价。
 - B 业务版本 v3 与既有 P0 分开。未改共享契约、UI、世界或后端。未完成真实四游戏、3D、本地/云端往返联调。分支建议 feat/B-P1-rules，PR 编号待创建。
+
+## 2026-12-23 · V1-01/02/03/04/06/09/13
+
+- B 确认集中修复方案，要求一次交付七项业务任务。Codex 对照试玩计划与 7ff6ca6 快照排查，生成业务代码、测试和交接说明。尚未进行本次修改的人工验收。
+- gameplay/clock 修正浮点边界，gameplay/p0 增加统一计时与课堂分支、八课计划、每日挑战、事件和 v4 迁移，gameplay/p1 适配读模型。首轮类型检查发现旧建档页课程类型冲突等问题，修正后复验。
+- Node 24.24.0。npm ci --ignore-scripts --no-audit --no-fund 安装。node --test apps/web/src/gameplay/*/*.node-test.mjs 153/153，npm test Web 257/257、Server 16/16。npm run lint、format:check、typecheck、typecheck:server、build 均通过，构建保留大分块提示。服务端校验器样例接受 v4，拒绝未知 v5。
+- 验证范围为本地快照，完整学期使用合成挑战结果。未操作真实云端、浏览器或 GitHub CI。Issue 和 PR 编号待实际创建后关联，未修改其他成员目录。
+- 增补 A 提出的局内基础角色切换。Codex 核对 PlayerAvatarCatalog 六个 ID，加入 commands.setBaseModel、BASE_MODEL_IDS 及四项测试。覆盖 v3/v4、重复操作、非法输入、换学期、旧档回退及挑战互斥。未修改角色渲染及 UI。

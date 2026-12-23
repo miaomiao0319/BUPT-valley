@@ -1,3 +1,4 @@
+import { TERM_RULES, isFeatured, termSelection } from './term.js';
 import { createRandomState, deriveRandomSeed, shuffle } from '../random/RandomGenerator.js';
 import {
   clone,
@@ -19,7 +20,7 @@ export const isInt = (v: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): v is 
 export const isObject = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype;
 export const isCourseId = (v: unknown): v is CourseId =>
-  v === 'math' || v === 'pe' || v === 'computer' || v === 'english';
+  typeof v === 'string' && Object.hasOwn(TERM_RULES.courses, v);
 
 export function defaultTimetable(): Timetable {
   return {
@@ -68,11 +69,19 @@ export function validRules(v: unknown): v is Rules {
   );
 }
 
-export function validateTimetable(value: unknown): Result<Timetable> {
+export function validateTermTimetable(value: unknown) {
+  return validateTimetable(value, true);
+}
+export function validateTimetable(value: unknown, modern = false): Result<Timetable> {
   if (!isObject(value) || !Array.isArray(value.names) || !Array.isArray(value.sessions)) {
     return fail('INVALID_TIMETABLE');
   }
-  if (value.names.length < 1 || value.names.length > 4 || value.sessions.length > 14) {
+  if (
+    value.names.length < 1 ||
+    value.names.length > (modern ? 8 : 4) ||
+    (modern && value.names.length !== 8) ||
+    value.sessions.length > (modern ? 21 : 14)
+  ) {
     return fail('INVALID_TIMETABLE');
   }
   const names: Timetable['names'] = [];
@@ -81,6 +90,7 @@ export function validateTimetable(value: unknown): Result<Timetable> {
     if (
       !isObject(name) ||
       !isCourseId(name.courseId) ||
+      (!modern && !isFeatured(name.courseId)) ||
       !isText(name.name) ||
       names.some((n) => n.courseId === name.courseId)
     )
@@ -114,40 +124,66 @@ export function validateTimetable(value: unknown): Result<Timetable> {
   sessions.sort((a, b) => a.day - b.day || a.startMinute - b.startMinute);
   for (let day = 1; day <= 7; day++) {
     const list = sessions.filter((s) => s.day === day);
-    if (list.length < 1 || list.length > 2) return fail('INVALID_DAILY_SESSION_COUNT');
-    if (list.length === 2 && list[0]!.endMinute > list[1]!.startMinute) {
+    if (modern && !list.some((s) => isFeatured(s.courseId))) return fail('MISSING_DAILY_CHALLENGE');
+    if (list.length < (modern ? 2 : 1) || list.length > (modern ? 3 : 2))
+      return fail('INVALID_DAILY_SESSION_COUNT');
+    if (list.some((s, i) => i > 0 && list[i - 1]!.endMinute + (modern ? 60 : 0) > s.startMinute)) {
       return fail('TIMETABLE_OVERLAP');
     }
   }
   if (names.some((n) => !sessions.some((s) => s.courseId === n.courseId))) {
     return fail('EMPTY_COURSE');
   }
+  if (modern) {
+    for (const n of names)
+      if (
+        sessions.filter((s) => s.courseId === n.courseId).length <
+        (n.courseId === 'computer' ? 3 : 2)
+      )
+        return fail('INSUFFICIENT_COURSES');
+    if (
+      sessions.some(
+        (s) =>
+          s.endMinute - s.startMinute !== 90 ||
+          s.locationId !== (s.courseId === 'pe' ? 'activity' : 'teaching'),
+      )
+    )
+      return fail('INVALID_SESSION');
+  }
   return ok({ names, sessions });
 }
 
 /** Select once before play. Prioritize the minimum opportunities needed for 100 knowledge. */
-export function planCourses(table: Timetable, seed: number, semesterNumber: number) {
+export function planCourses(
+  table: Timetable,
+  seed: number,
+  semesterNumber: number,
+  modern = false,
+) {
   let random = createRandomState(deriveRandomSeed(seed, `semester:${semesterNumber}:plan`));
-  const chosen = new Set<string>();
+  const chosen = modern ? termSelection(table, seed, semesterNumber) : new Set<string>();
   const warnings: string[] = [];
-  for (const name of table.names) {
-    const sessions = table.sessions.filter((s) => s.courseId === name.courseId);
-    const required = Math.max(0, Math.ceil((100 - sessions.length * 30) / 20));
-    const draw = shuffle(random, sessions);
-    random = draw.next;
-    for (const s of draw.value.slice(0, required)) chosen.add(s.sessionId);
-  }
-  const desired = Math.round((table.sessions.length * 3) / 14);
-  const draw = shuffle(
-    random,
-    table.sessions.filter((s) => !chosen.has(s.sessionId)),
-  );
-  for (const s of draw.value.slice(0, Math.max(0, desired - chosen.size))) chosen.add(s.sessionId);
-  for (const name of table.names) {
-    const sessions = table.sessions.filter((s) => s.courseId === name.courseId);
-    const possible =
-      sessions.length * 30 + sessions.filter((s) => chosen.has(s.sessionId)).length * 20;
-    if (possible < 100) warnings.push(`${name.name}最多可达 ${possible} 知识，请调整课表。`);
+  if (!modern) {
+    for (const name of table.names) {
+      const sessions = table.sessions.filter((s) => s.courseId === name.courseId);
+      const required = Math.max(0, Math.ceil((100 - sessions.length * 30) / 20));
+      const draw = shuffle(random, sessions);
+      random = draw.next;
+      for (const s of draw.value.slice(0, required)) chosen.add(s.sessionId);
+    }
+    const desired = Math.round((table.sessions.length * 3) / 14);
+    const draw = shuffle(
+      random,
+      table.sessions.filter((s) => !chosen.has(s.sessionId)),
+    );
+    for (const s of draw.value.slice(0, Math.max(0, desired - chosen.size)))
+      chosen.add(s.sessionId);
+    for (const name of table.names) {
+      const sessions = table.sessions.filter((s) => s.courseId === name.courseId);
+      const possible =
+        sessions.length * 30 + sessions.filter((s) => chosen.has(s.sessionId)).length * 20;
+      if (possible < 100) warnings.push(`${name.name}最多可达 ${possible} 知识，请调整课表。`);
+    }
   }
   const records: SessionRecord[] = table.sessions.map((s) => ({
     sessionId: s.sessionId,
