@@ -1,3 +1,4 @@
+import { P1_RULES } from '../gameplay/p0';
 import { seededRandom } from './game2048';
 import { createP1Lifecycle } from './p1Lifecycle';
 
@@ -7,19 +8,18 @@ export const gridSize = 12;
 const obstacles = [28, 29, 100, 101] as const;
 const stepMs = 150;
 
-export function createSnake(seed: number) {
-  const random = seededRandom(seed);
+export function createSnake(seed: number, random = seededRandom(seed)) {
   const life = createP1Lifecycle();
   let body = [77, 76, 75];
   let heading: SnakeDirection = 'right';
   let turn: SnakeDirection | null = null;
   let score = 0;
   let remaining = stepMs;
-  function placeVirus() {
+  function placeVirus(): number | null {
     const free = Array.from({ length: gridSize ** 2 }, (_, i) => i).filter(
       (i) => !body.includes(i) && !obstacles.some((obstacle) => obstacle === i),
     );
-    return free[Math.floor(random() * free.length)] ?? null;
+    return free.length ? free[Math.floor(random() * free.length)]! : null;
   }
   let virus = placeVirus();
 
@@ -46,6 +46,11 @@ export function createSnake(seed: number) {
     body = [next, ...(eating ? body : body.slice(0, -1))];
     if (eating) {
       score += 1;
+      if (score === P1_RULES.snakeTarget) {
+        virus = null;
+        life.finish('completed');
+        return;
+      }
       virus = placeVirus();
       if (virus === null) life.finish('completed');
     }

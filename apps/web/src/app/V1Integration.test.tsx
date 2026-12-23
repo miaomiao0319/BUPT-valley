@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PrototypeIntegration } from './PrototypeIntegration';
 import type { GameApplication, GameMode } from './GameApplication';
+import { GameModeManager } from './GameModeManager';
 import { createOwnerSaveRepository, type AccountServices } from './AccountCloudCoordinator';
-import { createGameplay, validateSnapshot } from '../gameplay/p0';
+import { attendanceInfo, createGameplay, createP1Gameplay, validateSnapshot } from '../gameplay/p0';
 import { createSaveSyncService } from '../infrastructure/saveSyncService';
 import type { InteractionLocation } from './InteractionAreas';
 
@@ -32,34 +33,34 @@ function installWebLocks() {
   });
 }
 
-function createMockApplication(initialLocation: InteractionLocation | null = null) {
-  let mode: GameMode = 'MENU';
-  const modeListeners = new Set<() => void>();
+function createMockApplication(
+  initialLocation: InteractionLocation | null = null,
+  initialMode: GameMode = 'MENU',
+) {
+  const modeManager = new GameModeManager(initialMode);
+  let gameplayClock: { advanceTime(ms: number): void } | null = null;
   const setPlayerOutfit = vi.fn();
   const setPlayerBaseModel = vi.fn();
+  const enterCanteen = vi.fn(() => true);
+  const exitCanteen = vi.fn(() => true);
   const world = {
     sceneId: 'shahe-campus',
     position: [1, 0.73, 1] as [number, number, number],
     rotationY: 0,
   };
   const app = {
-    setGameplayClock: vi.fn(),
-    getMode: () => mode,
-    subscribeMode: (fn: () => void) => {
-      modeListeners.add(fn);
-      return () => modeListeners.delete(fn);
-    },
+    setGameplayClock: vi.fn((clock: { advanceTime(ms: number): void } | null) => {
+      gameplayClock = clock;
+    }),
+    getMode: () => modeManager.getState(),
+    subscribeMode: (fn: () => void) => modeManager.subscribe(fn),
     isFocusPaused: () => false,
     subscribeFocusPause: () => () => {},
     getInteractionLocation: () => initialLocation,
     subscribeInteractionLocation: () => () => {},
     onInteractionRequested: () => () => {},
     requestInteraction: () => false,
-    setMode(next: GameMode) {
-      mode = next;
-      modeListeners.forEach((fn) => fn());
-      return true;
-    },
+    setMode: (next: GameMode) => modeManager.transition(next),
     getWorldSnapshot: () => ({
       sceneId: world.sceneId,
       position: [...world.position] as [number, number, number],
@@ -79,12 +80,23 @@ function createMockApplication(initialLocation: InteractionLocation | null = nul
     subscribePhotoPet: () => () => {},
     getPhotoPetId: () => null,
     onDormExitRequested: () => () => {},
+    onCanteenExitRequested: () => () => {},
+    enterCanteen,
+    exitCanteen,
     syncFollowingPet: vi.fn(),
     exitPhotoMode: vi.fn(),
     setPlayerOutfit,
     setPlayerBaseModel,
   } as unknown as GameApplication;
-  return { app, setPlayerOutfit, setPlayerBaseModel };
+  return {
+    app,
+    modeManager,
+    getClock: () => gameplayClock,
+    setPlayerOutfit,
+    setPlayerBaseModel,
+    enterCanteen,
+    exitCanteen,
+  };
 }
 
 function createGuestServices(databaseBase = `v1-test-${crypto.randomUUID()}`): AccountServices {
@@ -298,5 +310,203 @@ describe('v1.0.0 integration (B createP1Gameplay + 4 courses + board/outfits + v
       expect((upgraded.data.data.game as { modelVersion?: number }).modelVersion).toBe(3);
       expect(validateSnapshot(upgraded.data.data.game).ok).toBe(true);
     }
+  });
+
+  it('dines inside student canteen using B flavor locationId and auto-saves without WRONG_LOCATION', async () => {
+    const dbBase = `v1-canteen-${crypto.randomUUID()}`;
+    const studentCanteen: InteractionLocation = {
+      id: 'student',
+      name: '学生餐厅',
+      businessLocationId: 'flavor',
+      action: 'meal',
+    };
+    const { app, getClock } = createMockApplication(studentCanteen, 'EXPLORING');
+    render(
+      <PrototypeIntegration
+        application={app}
+        debug
+        accountServices={createGuestServices(dbBase)}
+      />,
+    );
+
+    // Advance clock slightly so hunger drops below 100 and meal succeeds
+    getClock()?.advanceTime(30_000);
+
+    fireEvent.click(await screen.findByRole('button', { name: '进入食堂' }));
+    expect(screen.getByRole('dialog', { name: '学生餐厅室内' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '窗口用餐' }));
+    await waitFor(() => {
+      expect(screen.getByRole('dialog', { name: '学生餐厅室内' }).textContent).toContain(
+        '用餐成功',
+      );
+    });
+    expect(screen.getByRole('dialog', { name: '学生餐厅室内' }).textContent).not.toContain(
+      '请前往对应地点',
+    );
+
+    // Verify indoor dining triggered auto-save cleanly
+    const verifyRepo = createOwnerSaveRepository(null, () => null, dbBase);
+    await waitFor(async () => {
+      const saved = await verifyRepo.load('integration-playtest');
+      expect(saved.ok).toBe(true);
+    });
+    verifyRepo.close();
+  });
+
+  it('transitions MENU -> EXPLORING -> DIALOGUE cleanly on course-panel check-in challenge, closes course panel, and restores EXPLORING on decline', async () => {
+    const dbBase = `v1-fsm-decline-${crypto.randomUUID()}`;
+    const seeded = createP1Gameplay({ seed: 42 });
+    if (!seeded.ok) throw new Error(seeded.error.code);
+    const initSnap = seeded.data.getSnapshot();
+    const selectedRecord = initSnap.courses.records.find((r) => r.selected);
+    expect(selectedRecord).toBeTruthy();
+    const targetSession = initSnap.courses.timetable.sessions.find(
+      (s) => s.sessionId === selectedRecord!.sessionId,
+    )!;
+    const windowInfo = attendanceInfo(initSnap, targetSession.sessionId)!;
+
+    let guard = 0;
+    while (guard < 5000) {
+      const s = seeded.data.getSnapshot();
+      if (s.clock.day === targetSession.day && s.clock.minuteOfDay >= windowInfo.start) break;
+      seeded.data.advanceTime(5_000);
+      guard += 1;
+    }
+    const readySnap = seeded.data.getSnapshot();
+    expect(attendanceInfo(readySnap, targetSession.sessionId)?.open).toBe(true);
+
+    const seedRepo = createOwnerSaveRepository(null, () => null, dbBase);
+    const saved = await seedRepo.save({
+      saveId: 'fsm-decline-slot',
+      name: '状态机回归档',
+      expectedRevision: null,
+      data: {
+        schemaVersion: 1,
+        contentVersion: 'integration-playtest-1',
+        world: { sceneId: 'shahe-campus', position: [1, 0.73, 1], rotationY: 0 },
+        game: readySnap as unknown as Record<string, unknown>,
+      },
+    });
+    expect(saved.ok).toBe(true);
+    seedRepo.close();
+
+    const courseLocation: InteractionLocation = {
+      id: targetSession.locationId,
+      name: targetSession.locationId === 'activity' ? '学生活动中心' : '教学实验综合楼',
+      businessLocationId: targetSession.locationId,
+      action: 'checkIn',
+    };
+    const { app } = createMockApplication(courseLocation, 'MENU');
+    render(
+      <PrototypeIntegration application={app} accountServices={createGuestServices(dbBase)} />,
+    );
+
+    await waitFor(() => {
+      expect((screen.getByRole('button', { name: '继续游戏' }) as HTMLButtonElement).disabled).toBe(
+        false,
+      );
+    });
+    fireEvent.click(screen.getByRole('button', { name: '继续游戏' }));
+    await waitFor(() => {
+      expect(app.getMode()).toBe('EXPLORING');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '课程' }));
+    expect(app.getMode()).toBe('MENU');
+    expect(screen.getByRole('complementary', { name: '课程面板' })).toBeTruthy();
+
+    const checkInBtn = screen
+      .getAllByRole('button')
+      .find((btn) => !btn.hasAttribute('disabled') && btn.textContent?.includes('签到'));
+    expect(checkInBtn).toBeTruthy();
+    fireEvent.click(checkInBtn!);
+
+    await waitFor(() => {
+      expect(screen.getByRole('dialog', { name: '课堂挑战' })).toBeTruthy();
+    });
+    expect(app.getMode()).toBe('DIALOGUE');
+    expect(screen.queryByRole('complementary', { name: '课程面板' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '放弃挑战' }));
+    await waitFor(() => {
+      expect(app.getMode()).toBe('EXPLORING');
+    });
+    expect(screen.queryByRole('dialog', { name: '课堂挑战' })).toBeNull();
+    expect(screen.queryByRole('complementary', { name: '课程面板' })).toBeNull();
+  });
+
+  it('accepts formal challenge via initializeFormal from course panel check-in and enters MINIGAME cleanly', async () => {
+    const dbBase = `v1-fsm-accept-${crypto.randomUUID()}`;
+    const seeded = createP1Gameplay({ seed: 42 });
+    if (!seeded.ok) throw new Error(seeded.error.code);
+    const initSnap = seeded.data.getSnapshot();
+    const selectedRecord = initSnap.courses.records.find((r) => r.selected)!;
+    const targetSession = initSnap.courses.timetable.sessions.find(
+      (s) => s.sessionId === selectedRecord.sessionId,
+    )!;
+    const windowInfo = attendanceInfo(initSnap, targetSession.sessionId)!;
+
+    let guard = 0;
+    while (guard < 5000) {
+      const s = seeded.data.getSnapshot();
+      if (s.clock.day === targetSession.day && s.clock.minuteOfDay >= windowInfo.start) break;
+      seeded.data.advanceTime(5_000);
+      guard += 1;
+    }
+    const readySnap = seeded.data.getSnapshot();
+
+    const seedRepo = createOwnerSaveRepository(null, () => null, dbBase);
+    await seedRepo.save({
+      saveId: 'fsm-accept-slot',
+      name: '正式挑战启动档',
+      expectedRevision: null,
+      data: {
+        schemaVersion: 1,
+        contentVersion: 'integration-playtest-1',
+        world: { sceneId: 'shahe-campus', position: [1, 0.73, 1], rotationY: 0 },
+        game: readySnap as unknown as Record<string, unknown>,
+      },
+    });
+    seedRepo.close();
+
+    const courseLocation: InteractionLocation = {
+      id: targetSession.locationId,
+      name: targetSession.locationId === 'activity' ? '学生活动中心' : '教学实验综合楼',
+      businessLocationId: targetSession.locationId,
+      action: 'checkIn',
+    };
+    const { app } = createMockApplication(courseLocation, 'MENU');
+    render(
+      <PrototypeIntegration application={app} accountServices={createGuestServices(dbBase)} />,
+    );
+
+    await waitFor(() => {
+      expect((screen.getByRole('button', { name: '继续游戏' }) as HTMLButtonElement).disabled).toBe(
+        false,
+      );
+    });
+    fireEvent.click(screen.getByRole('button', { name: '继续游戏' }));
+    await waitFor(() => {
+      expect(app.getMode()).toBe('EXPLORING');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '课程' }));
+    expect(app.getMode()).toBe('MENU');
+    const checkInBtn = screen
+      .getAllByRole('button')
+      .find((btn) => !btn.hasAttribute('disabled') && btn.textContent?.includes('签到'));
+    fireEvent.click(checkInBtn!);
+
+    await waitFor(() => {
+      expect(screen.getByRole('dialog', { name: '课堂挑战' })).toBeTruthy();
+    });
+    expect(app.getMode()).toBe('DIALOGUE');
+
+    fireEvent.click(screen.getByRole('button', { name: '接受挑战' }));
+    await waitFor(() => {
+      expect(app.getMode()).toBe('MINIGAME');
+    });
+    expect(screen.getByText('课堂正式挑战')).toBeTruthy();
   });
 });

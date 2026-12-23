@@ -834,3 +834,17 @@ test('reward save accepts direct failure then completion without repeating a con
   expect(screen.queryByText('重试保存')).toBeNull();
   expect(onRetrySave).toHaveBeenCalledTimes(2);
 });
+
+test.each([
+  [{ kind: 'snake' as const }, '收集10个病毒，无时间限制'],
+  [{ kind: 'word-whack' as const }, '45秒结束时达到10分'],
+])('V1 invitation displays the formal goal', (game, goal) => {
+  render(
+    <ChallengeInvite
+      invitation={{ courseName: '课堂', game }}
+      onAccept={vi.fn()}
+      onDecline={vi.fn()}
+    />,
+  );
+  expect(screen.getByText(goal)).toBeTruthy();
+});

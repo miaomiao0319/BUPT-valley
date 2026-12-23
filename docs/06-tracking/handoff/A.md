@@ -1,5 +1,17 @@
 # A 模块交接记录
 
+## 2026-12-22 · V1 最终联调与 PR #27 评审收尾
+
+- **分支与合并基线**：分支 `A-cyc` 已合并最新 `origin/main`（含 D 的 PR #26 `90abba8`），直接更新原 PR #27。
+- **正式业务引擎与四课挑战接入**：
+  - 正式 App（`apps/web/src/app/PrototypeIntegration.tsx`）统一接入 B 的 `createP1Gameplay`、四门课程、随机点名/签到、请假与补签卡、校园公告板事件、服装商店与穿戴、学期结算、成就及 v2→v3 存档迁移，保留校园地图、室内食堂、昼夜光照、宠物系统、6 个体素角色、暂停、自动保存及账号云同步能力。
+  - 解决 `apps/web/src/ui/CampusOverlays.tsx` 两处合并冲突，完整保留 D 的最终弹窗与小游戏接口（`ChallengeInvitation`、`ChallengeInvite`、`ChallengeResultView` 的 `gameId`），保留 D 的 `wordWhack.ts` 英语出词公平性修复；正式挑战启动统一切换为 `manager.initializeFormal(config)`。
+- **室内食堂用餐与状态机收尾修复**：
+  - 统一学生餐厅室内外用餐逻辑，`PrototypeIntegration.tsx` 室内“窗口用餐”改为复用 `lifeAction('meal', 'flavor')`，补齐 `busy`/`saveError` 操作保护、奖励音效与成功后自动保存，消除 `WRONG_LOCATION` 问题。
+  - 修复课程面板（`MENU` 模式）签到触发课堂挑战时直接跳转 `DIALOGUE` 被状态机拦截的问题：通过 `enterChallengeDialogue` 先关闭课程面板并重置 `CampusUI` 面板态，按 `MENU -> EXPLORING -> DIALOGUE` 合法路径流转；拒绝或完成挑战后统一恢复 `EXPLORING` 以恢复时钟与移动控制。
+  - `apps/web/src/app/V1Integration.test.tsx` 接入真实 `GameModeManager` 补充室内食堂用餐与课程面板签到状态机（拒绝/接受正式挑战）回归测试。
+- **实测验证**：`npm run format:check`、`npm run typecheck`、`npm run typecheck:server`、`npm run lint`、`npm run build` 全部通过；Web 测试 **252/252**（38 个测试文件）、Server 测试 **16/16**、B 业务专项 Node 测试 **129/129** 全部通过（构建存在既有大包体提示）。待提交推送更新 PR #27 后进入最终联合验收。
+
 ## 建筑交互区域
 
 - App 提供 getInteractionLocation、subscribeInteractionLocation、onInteractionLocationChanged、onInteractionRequested 和 requestInteraction；范围围绕各建筑入口点，交互时重新确认位置。教学实验综合楼和学生活动中心用于签到，风味餐厅用于用餐，雁北园 A 区用于休息，遵循现有 B 地点规则。

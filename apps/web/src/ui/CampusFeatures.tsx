@@ -155,13 +155,16 @@ function ActionList({
   );
 }
 
-export type AttendanceStatus = 'pending' | 'attended' | 'expired' | 'absent' | 'excused';
+export type AttendanceStatus =
+  'pending' | 'attended' | 'expired' | 'absent' | 'excused' | 'leave' | 'made-up';
 const attendanceLabels: Record<AttendanceStatus, string> = {
   pending: '待签到',
   attended: '签到成功',
   expired: '已过期',
   absent: '缺勤',
   excused: '已请假',
+  leave: '已请假',
+  'made-up': '已补签',
 };
 export type AttendanceNotice = {
   id: string;
@@ -332,7 +335,10 @@ export function SemesterPanel({
   nextUnavailable,
   onClose,
 }: {
-  result: SemesterResult;
+  result: Omit<SemesterResult, 'courses' | 'badges'> & {
+    courses: readonly Readonly<SemesterResult['courses'][number]>[];
+    badges: readonly string[];
+  };
   onNext: Submit;
   commandContext?: CommandContext;
   achievements?: readonly { id: string; name: string; condition: string; unlocked: boolean }[];

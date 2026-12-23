@@ -7,6 +7,7 @@ import {
   type Options,
   type Result,
 } from './Game';
+import { P1_RULES, wordScore, type P1ChallengeConfig } from '../gameplay/p0';
 import { seededRandom as seed2048, validateConfig } from './game2048';
 import { seededRandom as seedRunner, validateRunnerConfig } from './runner';
 
@@ -36,11 +37,35 @@ function validResult(gameId: Challenge['gameId'], result: Result) {
     result.elapsedMs < 0
   )
     return false;
-  if (result.outcome === 'failure')
-    return ['aborted', 'error', 'completed', 'timeout'].includes(result.status);
   if (gameId === 'snake' || gameId === 'word-whack') {
-    return result.outcome === 'success' && ['completed', 'timeout'].includes(result.status);
+    const elapsed = Math.round(result.elapsedMs);
+    const word = gameId === 'word-whack';
+    const limit = P1_RULES.wordSeconds * 1000;
+    const interrupted = result.status === 'aborted' || result.status === 'error';
+    if (word) {
+      const hits = result.wordHits ?? (interrupted && result.score === 0 ? [] : null);
+      if (
+        !hits ||
+        elapsed > limit ||
+        hits.length > Math.min(P1_RULES.wordSeconds, 1 + Math.floor(elapsed / 1000))
+      )
+        return false;
+      const checked = wordScore(hits);
+      if (!checked.ok || checked.data !== result.score) return false;
+    } else if (result.score > Math.min(P1_RULES.snakeTarget, Math.floor(elapsed / 150)))
+      return false;
+    if (interrupted) return result.outcome === 'failure';
+    const terminal = word
+      ? result.status === 'timeout' && elapsed === limit
+      : result.status === 'completed' && elapsed >= 150;
+    return (
+      terminal &&
+      (result.outcome === 'success') ===
+        result.score >= (word ? P1_RULES.wordTarget : P1_RULES.snakeTarget)
+    );
   }
+  if (result.outcome === 'failure')
+    return ['aborted', 'error', 'completed'].includes(result.status);
   return (
     result.outcome === 'success' && result.status === (gameId === '2048' ? 'completed' : 'timeout')
   );
@@ -90,6 +115,20 @@ export class MiniGameManager {
   getChallenge(): Challenge | null {
     return this.challenge ? { ...this.challenge, options: { ...this.challenge.options } } : null;
   }
+  initializeFormal(config: Readonly<P1ChallengeConfig>) {
+    this.initialize({
+      challengeId: config.challengeId,
+      courseId: config.courseId,
+      courseSessionId: config.courseSessionId,
+      gameId: config.gameId,
+      options: {
+        ...defaults,
+        seed: config.randomSeed,
+        target: config.target2048,
+        duration: config.durationSeconds ?? defaults.duration,
+      },
+    });
+  }
   initialize(input: Challenge) {
     if (!['created', 'finished'].includes(this.state))
       throw new Error('Another challenge is active');
@@ -107,7 +146,7 @@ export class MiniGameManager {
       validateRunnerConfig(configRunner(input.options));
       seedRunner(input.options.seed);
     } else if (input.gameId === 'snake' || input.gameId === 'word-whack') {
-      if (!Number.isSafeInteger(input.options.seed)) throw new Error('Invalid seed');
+      seed2048(input.options.seed);
     } else throw new Error('Unsupported game');
     this.challenge = { ...input, options: { ...input.options } };
     this.used.add(input.challengeId);
@@ -190,6 +229,7 @@ export class MiniGameManager {
     if (!this.active || !this.challenge) return;
     const value: ChallengeResult = {
       ...result,
+      ...(result.wordHits && { wordHits: Object.freeze([...result.wordHits]) }),
       elapsedMs: Math.round(result.elapsedMs),
       challengeId: this.challenge.challengeId,
       courseId: this.challenge.courseId,

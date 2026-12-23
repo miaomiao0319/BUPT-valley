@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { P1_RULES, type P1ChallengeConfig } from '../gameplay/p0';
 import './campus.css';
 
 // Presentation-only inputs and callbacks until the shared App ports are frozen.
@@ -550,9 +551,23 @@ export type ChallengeInvitation = {
   game:
     | { kind: '2048'; targetTile: number }
     | { kind: 'runner'; durationSeconds: number }
-    | { kind: 'snake'; targetScore: number }
-    | { kind: 'word-whack'; durationSeconds: number; targetScore: number };
+    | { kind: 'snake' }
+    | { kind: 'word-whack' };
 };
+export function invitationForChallenge(
+  courseName: string,
+  config: Readonly<P1ChallengeConfig>,
+): ChallengeInvitation {
+  switch (config.gameId) {
+    case '2048':
+      return { courseName, game: { kind: '2048', targetTile: config.target2048 } };
+    case 'runner':
+      if (config.durationSeconds === null) throw new Error('Runner requires a duration');
+      return { courseName, game: { kind: 'runner', durationSeconds: config.durationSeconds } };
+    default:
+      return { courseName, game: { kind: config.gameId } };
+  }
+}
 export type ChallengeAcceptance =
   'started' | 'checkpoint-failed' | 'checkpoint-conflict' | 'checkpoint-unconfirmed';
 
@@ -628,37 +643,36 @@ export function ChallengeInvite({
     }
   }
   const game = invitation.game;
+  const info = {
+    '2048': [
+      '2048',
+      game.kind === '2048' ? `合成一个${game.targetTile}方块` : '',
+      '使用方向键移动方块。',
+    ],
+    runner: [
+      '火柴人跑酷',
+      game.kind === 'runner' ? `坚持${game.durationSeconds}秒而不碰撞障碍物` : '',
+      '按空格键跳跃。',
+    ],
+    snake: [
+      '病毒清除贪吃蛇',
+      `收集${P1_RULES.snakeTarget}个病毒，无时间限制`,
+      '使用方向键移动，避开墙壁、障碍和蛇身。',
+    ],
+    'word-whack': [
+      '英语单词分类打地鼠',
+      `${P1_RULES.wordSeconds}秒结束时达到${P1_RULES.wordTarget}分`,
+      '点击目标类别的单词。答对加1分，答错扣1分，最低0分。',
+    ],
+  }[game.kind];
   const disabled = displayState !== 'idle' && displayState !== 'failed';
   return (
     <Dialog title="课堂挑战" onClose={disabled ? undefined : () => choose(onDecline)}>
       <p>
-        {invitation.courseName} ·{' '}
-        {game.kind === '2048'
-          ? '2048'
-          : game.kind === 'runner'
-            ? '火柴人跑酷'
-            : game.kind === 'snake'
-              ? '校园贪吃蛇'
-              : '英语单词消消乐'}
+        {invitation.courseName} · {info[0]}
       </p>
-      <p>
-        {game.kind === '2048'
-          ? `合成一个${game.targetTile}方块`
-          : game.kind === 'runner'
-            ? `坚持${game.durationSeconds}秒而不碰撞障碍物`
-            : game.kind === 'snake'
-              ? `清除 ${game.targetScore} 个病毒`
-              : `${game.durationSeconds}秒内获得 ${game.targetScore} 分及以上`}
-      </p>
-      <p>
-        {game.kind === '2048'
-          ? '使用方向键移动方块。'
-          : game.kind === 'runner'
-            ? '按空格键跳跃。'
-            : game.kind === 'snake'
-              ? '使用方向键控制移动方向。'
-              : '点击匹配目标分类的英语单词。'}
-      </p>
+      <p>{info[1]}</p>
+      <p>{info[2]}</p>
       <div className="campus-actions">
         <button disabled={disabled} onClick={() => void accept()}>
           接受挑战
@@ -693,6 +707,7 @@ export function ChallengeInvite({
 
 export function ChallengeResultView({
   score,
+  gameId,
   outcome,
   rewards,
   saveStatus,
@@ -701,6 +716,7 @@ export function ChallengeResultView({
   resolution,
 }: {
   score: number;
+  gameId?: P1ChallengeConfig['gameId'];
   outcome: 'success' | 'failure';
   rewards: readonly { label: string; value: number }[];
   saveStatus: 'idle' | 'saving' | 'saved' | 'save-failed' | 'verifying' | 'conflict';
@@ -721,7 +737,14 @@ export function ChallengeResultView({
   return (
     <Dialog title="挑战结果" onClose={onClose}>
       <p>{outcome === 'success' ? '挑战成功' : '挑战失败'}</p>
-      <p>小游戏表现 {score}</p>
+      <p>
+        {gameId === 'snake'
+          ? '已清除病毒'
+          : gameId === 'word-whack'
+            ? '单词挑战得分'
+            : '小游戏表现'}{' '}
+        {score}
+      </p>
       <h3>课程奖励</h3>
       {rewards.length ? (
         rewards.map((reward, index) => (

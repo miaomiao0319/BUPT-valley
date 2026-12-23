@@ -193,7 +193,8 @@ export function OutfitPanel({
     wardrobe
       ? {
           id: `equip:${item.id}`,
-          label: item.id === 'uniform' ? '恢复默认校服' : `装备${item.name}`,
+          label:
+            item.id === 'uniform' || item.id === 'default' ? '恢复默认服装' : `装备${item.name}`,
           repeatable: true,
           ...(item.equipped ? { reason: '已装备' } : !item.unlocked ? { reason: '尚未解锁' } : {}),
         }

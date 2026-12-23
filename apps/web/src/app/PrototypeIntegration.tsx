@@ -138,6 +138,7 @@ export function PrototypeIntegration({
   const releaseLock = useRef<(() => void) | null>(null);
   const repositoryGeneration = useRef(0);
   const challengePhase = useRef<'none' | 'checkpoint' | 'playing' | 'reward' | 'error'>('none');
+  const [campusUiKey, setCampusUiKey] = useState(0);
   const [showTasks, setShowTasks] = useState(false);
   const [petFeedback, setPetFeedback] = useState('');
   const [bestFriendUnlocked, setBestFriendUnlocked] = useState<{
@@ -515,18 +516,7 @@ export function PrototypeIntegration({
       return;
     }
     try {
-      manager.initialize({
-        challengeId: current.challengeId,
-        courseId: current.courseId,
-        courseSessionId: current.courseSessionId,
-        gameId: current.gameId,
-        options: {
-          ...defaultChallengeOptions,
-          seed: current.randomSeed,
-          target: current.target2048,
-          duration: current.durationSeconds ?? defaultChallengeOptions.duration,
-        },
-      });
+      manager.initializeFormal(current);
       application.setMode('EXPLORING');
       application.setMode('MINIGAME');
       challengePhase.current = 'playing';
@@ -638,6 +628,16 @@ export function PrototypeIntegration({
     return application.getInteractionLocation()?.businessLocationId ?? null;
   }
 
+  function enterChallengeDialogue(sessionId: string) {
+    setPanel(null);
+    setCampusUiKey((n) => n + 1);
+    if (application.getMode() === 'MENU') {
+      application.setMode('EXPLORING');
+    }
+    application.setMode('DIALOGUE');
+    setOffer(sessionId);
+  }
+
   function checkIn() {
     if (application.getMode() !== 'EXPLORING' || busyRef.current || saveErrorRef.current) return;
     const locationId = currentLocation();
@@ -659,15 +659,14 @@ export function PrototypeIntegration({
     }
     setNotice(`签到成功，知识 +${result.data.knowledgeGained}`);
     if (result.data.offer) {
-      setOffer(session.sessionId);
-      application.setMode('DIALOGUE');
+      enterChallengeDialogue(session.sessionId);
     }
     void autoSave();
   }
 
-  function lifeAction(action: 'meal' | 'rest') {
+  function lifeAction(action: 'meal' | 'rest', explicitLocationId?: string) {
     if (application.getMode() !== 'EXPLORING' || busyRef.current || saveErrorRef.current) return;
-    const locationId = currentLocation();
+    const locationId = explicitLocationId ?? currentLocation();
     if (!locationId) {
       setNotice('请先接近对应地点');
       return;
@@ -679,7 +678,10 @@ export function PrototypeIntegration({
     setNotice(
       result.ok ? (action === 'meal' ? '用餐成功' : '休息成功') : lifeError(result.error.code),
     );
-    if (result.ok) void autoSave();
+    if (result.ok) {
+      if (action === 'meal') sound.play('reward');
+      void autoSave();
+    }
   }
 
   function handlePetAction(action: PetAction, petId: PetId) {
@@ -1238,8 +1240,7 @@ export function PrototypeIntegration({
       if (res.ok) {
         okMessage = `签到成功，知识 +${res.data.knowledgeGained}`;
         if (res.data.offer) {
-          setOffer(sessionId);
-          application.setMode('DIALOGUE');
+          enterChallengeDialogue(sessionId);
         }
       } else {
         errCode = res.error.code;
@@ -1675,11 +1676,8 @@ export function PrototypeIntegration({
             <button
               type="button"
               className="dorm-exit-btn"
-              onClick={() => {
-                const res = gameplay.commands.buyFood('meal', { locationId: 'canteen' });
-                setNotice(res.ok ? '用餐成功' : lifeError(res.error.code));
-                if (res.ok) sound.play('reward');
-              }}
+              disabled={busy || !!saveError}
+              onClick={() => lifeAction('meal', 'flavor')}
             >
               窗口用餐
             </button>
@@ -1774,6 +1772,7 @@ export function PrototypeIntegration({
     <>
       <div className="prototype-hud" inert={mode !== 'EXPLORING' && mode !== 'MENU'}>
         <CampusUI
+          key={campusUiKey}
           data={data}
           {...(!debug ? { saveFeedback: view } : {})}
           onPanelChange={(open) => application.setMode(open ? 'MENU' : 'EXPLORING')}
@@ -1911,21 +1910,26 @@ export function PrototypeIntegration({
       {offer && session && !challenge && !busy && !saveError && (
         <ChallengeInvite
           key={offer}
-          invitation={{
-            courseName: names.get(session.courseId) ?? session.courseId,
-            game: (() => {
-              const gameId = gameIdFor(session.courseId);
-              if (gameId === '2048') return { kind: '2048', targetTile: snapshot.rules.target2048 };
-              if (gameId === 'runner')
-                return { kind: 'runner', durationSeconds: snapshot.rules.runnerDurationSeconds };
-              if (gameId === 'snake') return { kind: 'snake', targetScore: P1_RULES.snakeTarget };
+          invitation={(() => {
+            const courseName = names.get(session.courseId) ?? session.courseId;
+            const gameId = gameIdFor(session.courseId);
+            if (gameId === '2048') {
               return {
-                kind: 'word-whack',
-                durationSeconds: P1_RULES.wordSeconds,
-                targetScore: P1_RULES.wordTarget,
+                courseName,
+                game: { kind: '2048' as const, targetTile: snapshot.rules.target2048 },
               };
-            })(),
-          }}
+            }
+            if (gameId === 'runner') {
+              return {
+                courseName,
+                game: {
+                  kind: 'runner' as const,
+                  durationSeconds: snapshot.rules.runnerDurationSeconds,
+                },
+              };
+            }
+            return { courseName, game: { kind: gameId } };
+          })()}
           onAccept={acceptOffer}
           onDecline={() => {
             const result = gameplay.commands.skipChallenge(offer);
@@ -1992,6 +1996,7 @@ export function PrototypeIntegration({
         <ChallengeResultView
           key={reward.challengeId}
           resolution={null}
+          gameId={finished.gameId}
           score={finished.score}
           outcome={finished.outcome}
           rewards={[
