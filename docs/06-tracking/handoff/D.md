@@ -1,5 +1,21 @@
 # D 模块交接记录
 
+## PR #26 · 英语出词公平性复审修复
+
+- 每局在开场使用原有种子随机数生成器洗牌，固定 45 个位置中 23 个是目标词、22 个是干扰词。开场选定完整类别序列，词和位置仍按种子生成。命中、漏点及暂停均不参与随机抽取。
+- B 报告的种子 14089 和 2196376249 各有 23 个目标词，只点目标词时均以 23 分在第 45 秒结束。种子 0 到 9999 每局均验证 45 个词位及 23 个目标词。
+- 沿用 B 的 45 秒、10 分门槛、原始计分与结果接口。旧版和本版的同一随机种子会有不同的出词序列，本版内部可确定复现。
+
+## D-FINAL-01 至 D-FINAL-06 · V1 最终联调
+
+- App 正式业务使用 `createP1Gameplay`，从 B 拿到 `P1ChallengeConfig`。邀请使用 `invitationForChallenge(courseName, config)`。接受后取得存档独占权并保存检查点，确认提交后才调用 B 的 `confirmChallengeCheckpoint`、管理器 `initializeFormal(config)`、注册 `onFinished` 和 `start()`。用 MiniGameHost 展示，P1 玩家再点击开始挑战。结果保留四个身份字段、整数有效毫秒、原始分数、outcome 和 status。
+- 贪吃蛇第十个病毒立即 completed/success，提前撞击 completed/failure。英语每秒一个单词，45 秒以 timeout 结束，达到十分成功。D 按时序保留去重的 `wordHits` 供 B 的 `wordScore` 校验。该字段是 D 诊断数据，B 的 MiniGameResult 只持久化正式结果字段。练习订阅展示结果时不调用 settleMiniGame。
+- 外部暂停用 manager 的 pause/resume；它阻断计时和输入。玩家主动暂停独立存在，外部恢复后仍需要玩家继续。离开正式挑战调用 abort；管理器负责结果只发送一次。普通存档失败重试保存，情况不明用原 requestId 核实，版本冲突先安全恢复，结算保存失败时复用原奖励结果。
+- 目前 `app/PrototypeIntegration.tsx` 仍用 createGameplay 和旧 p1Features，只按高数/体育构造正式邀请。A 需改用 createP1Gameplay、B 的配置及 D 的邀请适配，保持正式和练习订阅分离。现有课表行可展示四门课，通知及可签到来自 attendanceInfo，App 将 leave/made-up、有效窗口及可信地点映射至 AttendancePanel，兑换、补签、请假使用 B 命令。
+- 随机事件从 eventBoard 取实际实例 ID、地点及收益，App 用 join/ignore 调 B，D 独立模板继续作为 Mock。资源错误用真实 Result 渲染，校园集合的宠物数据来自 petInfo/真实照片和奖励，服装拥有及装备来自 growth.wardrobe，奖章和学期数据来自 SemesterResult/growth。A 负责将这些读模型及指令注入组件并协调 3D 外观、输入及暂停。
+- AccountCloud 保持现有注入端口，账号生命周期、同步待核实与作用域由 A 的 AccountCloudCoordinator/C 服务持有。C 需用真实 v3 快照复验旧档备份、同账号恢复和跨端冲突，正式联调及浏览器验收待完成。
+- 四游戏独立练习入口 `/src/minigames/p1-preview.html`，提供外部暂停、恢复、终止及原始结果。预览不接课程奖励。
+
 ## 第三、四批复审收尾
 
 - App 回传同一会话、同一请求的明确核实成功后，CampusFeatures 将一次性操作写入当前会话的完成历史，后续其他操作失败仍保持完成。可重复操作在确认后恢复可用。跨挂载仍由 App 和 B 持有真实业务结果和幂等记录。

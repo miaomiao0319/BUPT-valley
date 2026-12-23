@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { createCampusScene, halfDepth, halfWidth } from './CampusScene';
+import { computeDayNightState } from './DayNightLighting';
 import { createCampusWalker } from './TeachingLot';
 import { validateCampusSnapshot, type WorldSnapshot } from './WorldSnapshot';
 import { firstPersonMovement, preventSidewaysSlide } from './FirstPersonMovement';
@@ -25,6 +26,7 @@ import {
   type DormInteriorScene,
   type DormScenePhase,
 } from './DormInterior';
+import { createCanteenInteriorScene, type CanteenInteriorScene } from './CanteenInterior';
 
 type Direction = { x: number; z: number };
 let rapierReady: Promise<void> | undefined;
@@ -33,6 +35,8 @@ export type CreateWorldOptions = {
   petVisualFactory?: PetVisualFactory;
   petVariants?: Partial<Record<PetId, PetVariantId>>;
   onDormExitDoor?: (dormId: string) => void;
+  onCanteenEnterDoor?: (canteenId: string) => void;
+  onCanteenExitDoor?: (canteenId: string) => void;
 };
 
 export async function createWorld(
@@ -52,6 +56,11 @@ export async function createWorld(
   let sizeObserver: ResizeObserver | undefined;
   let dormInterior: DormInteriorScene | null = null;
   let activeDorm: { dormId: string; phase: DormScenePhase } | null = null;
+  let canteenInterior: CanteenInteriorScene | null = null;
+  let activeCanteen: { canteenId: string } | null = null;
+  let canteenDoorCooldown = 0;
+  let currentBaseModelId: string | undefined;
+  let currentOutfit: { jacketHex: string; trimHex?: string } | undefined;
 
   function dispose() {
     listeners.abort();
@@ -60,6 +69,9 @@ export async function createWorld(
     dormInterior?.dispose();
     dormInterior = null;
     activeDorm = null;
+    canteenInterior?.dispose();
+    canteenInterior = null;
+    activeCanteen = null;
     physics?.free();
     physics = undefined;
     for (const [mesh, original] of faded) {
@@ -100,11 +112,19 @@ export async function createWorld(
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.18;
     container.appendChild(canvas);
-    scene.background = new THREE.Color(0xbdd8e0);
+    const skyColor = new THREE.Color(0xbdd8e0);
+    scene.background = skyColor;
     const fog = new THREE.Fog(0xbdd8e0, 100, 204);
     scene.fog = fog;
-    scene.add(new THREE.HemisphereLight(0xd8eaff, 0xc0ad98, 1.76));
+    const hemiLight = new THREE.HemisphereLight(0xd8eaff, 0xc0ad98, 1.76);
+    scene.add(hemiLight);
     const sunlight = new THREE.DirectionalLight(0xffecd4, 2.5);
+    const streetLampLights = Array.from({ length: 3 }, () => {
+      const point = new THREE.PointLight(0xffbe66, 0, 19, 1.6);
+      point.castShadow = false;
+      scene.add(point);
+      return point;
+    });
     sunlight.position.set(-23, 38, 28);
     sunlight.castShadow = true;
     sunlight.shadow.mapSize.set(2048, 2048);
@@ -236,7 +256,7 @@ export async function createWorld(
     const collider = world.createCollider(RAPIER.ColliderDesc.capsule(0.36, 0.28), body);
     const controller = world.createCharacterController(0.019);
     controller.enableAutostep(0.235, 0.22, false);
-    controller.enableSnapToGround(0.18);
+    controller.enableSnapToGround(0.32);
     world.step();
 
     const camera = new THREE.PerspectiveCamera(39, 1, 0.15, 900);
@@ -274,21 +294,52 @@ export async function createWorld(
       };
     } | null = null;
     focus.set(spawn.x, 1.13, spawn.z);
+    let currentMinuteOfDay = 480;
+    let dayNight = computeDayNightState(currentMinuteOfDay);
     const lightAnchor = new THREE.Vector3(Number.POSITIVE_INFINITY, 0, 0);
-    function adjustLight() {
+    function updateNearbyStreetLamps() {
+      const active = !overview && dayNight.lampIntensity > 0.04;
+      if (!active) {
+        for (const light of streetLampLights) light.intensity = 0;
+        return;
+      }
+      const px = walker.group.position.x;
+      const pz = walker.group.position.z;
+      const nearest = [...campus.lampPositions]
+        .sort((a, b) => Math.hypot(a[0] - px, a[2] - pz) - Math.hypot(b[0] - px, b[2] - pz))
+        .slice(0, streetLampLights.length);
+      const power = dayNight.lampIntensity * 6.5;
+      for (let i = 0; i < streetLampLights.length; i++) {
+        const light = streetLampLights[i]!;
+        const pos = nearest[i];
+        if (pos) {
+          light.position.set(pos[0], pos[1] - 0.15, pos[2]);
+          light.intensity = power;
+        } else {
+          light.intensity = 0;
+        }
+      }
+    }
+    function adjustLight(force = false) {
       const radius = overview ? 219 : 43;
       const x = overview ? 0 : walker.group.position.x;
       const z = overview ? 0 : walker.group.position.z;
       if (
-        overview
+        !force &&
+        (overview
           ? lightAnchor.y === radius
-          : lightAnchor.y === radius && Math.hypot(lightAnchor.x - x, lightAnchor.z - z) < 8
+          : lightAnchor.y === radius && Math.hypot(lightAnchor.x - x, lightAnchor.z - z) < 8)
       )
         return;
       const step = overview ? 1 : 2;
       lightAnchor.set(Math.round(x / step) * step, radius, Math.round(z / step) * step);
+      const [sx, sy, sz] = dayNight.sunOffset;
       sunlight.target.position.set(lightAnchor.x, 0, lightAnchor.z);
-      sunlight.position.set(lightAnchor.x - 42, overview ? 180 : 58, lightAnchor.z + 36);
+      sunlight.position.set(
+        lightAnchor.x + (overview ? sx * 1.4 : sx),
+        overview ? Math.max(120, sy * 2.8) : sy,
+        lightAnchor.z + (overview ? sz * 1.4 : sz),
+      );
       Object.assign(sunlight.shadow.camera, {
         left: -radius,
         right: radius,
@@ -300,10 +351,29 @@ export async function createWorld(
       renderer.shadowMap.needsUpdate = true;
       fog.near = overview ? 500 : 100;
       fog.far = overview ? 820 : 204;
+      updateNearbyStreetLamps();
     }
     let pointer: number | undefined;
     let enabled = true;
     let renderRequested = true;
+    function applyDayNight(minuteOfDay: number, force = false) {
+      const next = computeDayNightState(minuteOfDay);
+      if (!force && Math.abs(next.minuteOfDay - currentMinuteOfDay) < 1) return;
+      currentMinuteOfDay = next.minuteOfDay;
+      dayNight = next;
+      skyColor.setHex(next.skyHex);
+      fog.color.setHex(next.fogHex);
+      hemiLight.color.setHex(next.hemiSkyHex);
+      hemiLight.groundColor.setHex(next.hemiGroundHex);
+      hemiLight.intensity = next.hemiIntensity;
+      sunlight.color.setHex(next.sunHex);
+      sunlight.intensity = next.sunIntensity;
+      renderer.toneMappingExposure = next.exposure;
+      campus.setLampGlow(next.lampIntensity);
+      adjustLight(true);
+      renderRequested = true;
+    }
+    applyDayNight(currentMinuteOfDay, true);
     const options = { signal: listeners.signal };
     canvas.addEventListener(
       'pointerdown',
@@ -390,6 +460,18 @@ export async function createWorld(
         frame = requestAnimationFrame(loop);
         return;
       }
+      if (activeCanteen && canteenInterior) {
+        previous = now;
+        const moveInput = enabled ? direction() : { x: 0, z: 0 };
+        const canteenEvent = canteenInterior.update(rawDelta, moveInput);
+        canteenInterior.render(renderer, camera.aspect);
+        if (canteenEvent === 'exit-door') {
+          const canteenId = activeCanteen.canteenId;
+          worldOptions.onCanteenExitDoor?.(canteenId);
+        }
+        frame = requestAnimationFrame(loop);
+        return;
+      }
       if (previous && enabled && !overview && !photoSession) accumulator += rawDelta;
       previous = now;
       let petsActive = false;
@@ -412,7 +494,7 @@ export async function createWorld(
         }
         controller.computeColliderMovement(collider, {
           x: dx * 6.3 * step,
-          y: -0.024,
+          y: -0.06,
           z: dz * 6.3 * step,
         });
         const p = body.translation();
@@ -456,6 +538,18 @@ export async function createWorld(
         ) {
           petsActive = true;
         }
+        if (canteenDoorCooldown > 0) canteenDoorCooldown = Math.max(0, canteenDoorCooldown - step);
+        if (
+          campus.canteenDoor &&
+          canteenDoorCooldown <= 0 &&
+          Math.hypot(next.x - campus.canteenDoor.x, next.z - campus.canteenDoor.z) <=
+            campus.canteenDoor.radius
+        ) {
+          canteenDoorCooldown = 1.8;
+          worldOptions.onCanteenEnterDoor?.('student');
+          accumulator = 0;
+          break;
+        }
         if (isMoving || wasMoving || petsActive || Math.abs(corrected.y) > 0.001)
           renderer.shadowMap.needsUpdate = true;
         renderRequested ||= isMoving || wasMoving || petsActive || Math.abs(corrected.y) > 0.001;
@@ -476,7 +570,7 @@ export async function createWorld(
       else
         target.set(
           walker.group.position.x + wide * (location.eye[0] - location.walk[0]),
-          1.13 + wide * 3.18,
+          walker.group.position.y + 1.13 + wide * 3.18,
           walker.group.position.z + wide * (location.eye[1] - location.walk[1]),
         );
       const easing = focus.distanceToSquared(target) > 0.00004;
@@ -595,7 +689,11 @@ export async function createWorld(
         if (photoSession) return;
         firstPerson = value;
         pitch = value ? Math.PI / 2 : 1.05;
+        canteenInterior?.setFirstPerson(value);
         renderRequested = true;
+      },
+      getCameraYaw() {
+        return angle;
       },
       getSnapshot(): WorldSnapshot {
         const position = body.translation();
@@ -777,7 +875,11 @@ export async function createWorld(
       },
       enterDormRoom(dormId: string, phase: DormScenePhase = 'night-bed'): boolean {
         if (photoSession) exitPhotoSession();
-        dormInterior ??= createDormInteriorScene();
+        dormInterior?.dispose();
+        dormInterior = createDormInteriorScene({
+          ...(currentBaseModelId ? { baseModelId: currentBaseModelId } : {}),
+          ...(currentOutfit ?? {}),
+        });
         dormInterior.setPhase(phase);
         activeDorm = { dormId, phase };
         previous = 0;
@@ -866,7 +968,7 @@ export async function createWorld(
             }
           }
           angle = bestAngle;
-          renderer.toneMappingExposure = 1.22;
+          applyDayNight(currentMinuteOfDay, true);
           petController.onSceneRestored(
             'shahe-campus',
             [position.x, position.y, position.z],
@@ -879,9 +981,66 @@ export async function createWorld(
         renderRequested = true;
         renderer.shadowMap.needsUpdate = true;
       },
+      enterCanteen(canteenId = 'student'): boolean {
+        if (photoSession) exitPhotoSession();
+        if (activeDorm) activeDorm = null;
+        canteenInterior?.dispose();
+        canteenInterior = createCanteenInteriorScene({
+          ...(currentBaseModelId ? { baseModelId: currentBaseModelId } : {}),
+          ...(currentOutfit ?? {}),
+        });
+        canteenInterior.setFirstPerson(firstPerson);
+        activeCanteen = { canteenId };
+        previous = 0;
+        accumulator = 0;
+        renderRequested = true;
+        return true;
+      },
+      exitCanteen(canteenId?: string) {
+        const targetId = canteenId ?? activeCanteen?.canteenId ?? 'student';
+        activeCanteen = null;
+        canteenInterior?.dispose();
+        canteenInterior = null;
+        canteenDoorCooldown = 1.8;
+        const next = campus.location.get(targetId);
+        const spawnX = campus.canteenDoor?.exitX ?? next?.walk[0] ?? 0;
+        const spawnZ = campus.canteenDoor?.exitZ ?? next?.walk[1] ?? 0;
+        const position = { x: spawnX, y: 0.73, z: spawnZ };
+        body.setTranslation(position, true);
+        body.setNextKinematicTranslation(position);
+        world.step();
+        walker.group.position.set(position.x, 0.02, position.z);
+        walker.group.rotation.y = Math.PI;
+        walker.stride(0, false);
+        overview = false;
+        angle = 0;
+        pitch = firstPerson ? Math.PI / 2 : 1.05;
+        distance = 12;
+        focus.set(position.x, 1.13, position.z);
+        applyDayNight(currentMinuteOfDay, true);
+        petController.onSceneRestored(
+          'shahe-campus',
+          [position.x, position.y, position.z],
+          Math.PI,
+        );
+        syncPetVisuals();
+        previous = 0;
+        accumulator = 0;
+        renderRequested = true;
+        renderer.shadowMap.needsUpdate = true;
+      },
       setPlayerOutfit(jacketHex: string, trimHex?: string) {
+        currentOutfit = { jacketHex, ...(trimHex ? { trimHex } : {}) };
         walker.setOutfitColors(jacketHex, trimHex);
         renderRequested = true;
+      },
+      setPlayerBaseModel(modelId: string) {
+        currentBaseModelId = modelId;
+        walker.setBaseModel(modelId);
+        renderRequested = true;
+      },
+      setTimeOfDay(minuteOfDay: number) {
+        applyDayNight(minuteOfDay);
       },
       dispose,
     };

@@ -49,43 +49,91 @@ body:has(.campus-shell) {
   padding: 20px;
 }
 .campus-map-card {
-  background: #f4f4e9;
+  background: #f6f5eb;
   color: #243f3b;
-  padding: 18px;
-  max-width: min(1100px, 95vw);
+  padding: 18px 20px;
+  border-radius: 12px;
+  border: 1px solid #c6d4c0;
+  box-shadow: 0 18px 42px #0d1d1988;
+  max-width: min(1120px, 95vw);
   max-height: 95vh;
   overflow: auto;
 }
+.campus-map-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.campus-map-topbar h2 {
+  margin: 0;
+  font-size: 19px;
+}
+.campus-map-subtitle {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #546d64;
+}
+.campus-map-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
 .campus-map-card svg {
   display: block;
-  width: min(1000px, 85vw);
-  max-height: 75vh;
+  width: min(1020px, 86vw);
+  max-height: 72vh;
   background: #dfead3;
-  border: 1px solid #c6d4c0;
+  border: 1px solid #b5c7ae;
+  border-radius: 10px;
 }
 .campus-map-label {
-  font-size: 21px;
-  font-weight: 600;
-  fill: #253d3a;
-  paint-order: stroke;
-  stroke: #eff4e8;
-  stroke-width: 5px;
-  stroke-linejoin: round;
+  font-size: 19px;
+  font-weight: 700;
+  fill: #1f3935;
 }
 .campus-map-marker {
   filter: drop-shadow(0 3px 3px #243f3b66);
 }
 .campus-map-legend {
   font-size: 13px;
-  color: #52695c;
+  color: #466057;
+  margin: 10px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
 }
-.campus-map-legend span {
-  color: #cb6246;
-  margin-right: 6px;
+.campus-map-dot-player {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #cb6246;
+  border: 2px solid #2c84d8;
+  vertical-align: middle;
+}
+.campus-map-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  vertical-align: middle;
 }
 .campus-map-card button {
-  float: right;
-  padding: 8px;
+  padding: 7px 12px;
+  border-radius: 6px;
+  border: 1px solid #9ab0a4;
+  background: #35544d;
+  color: #f6f5eb;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.campus-map-card button.campus-map-mode-btn {
+  background: #eef4e8;
+  color: #243f3b;
 }
 
 .campus-header,
@@ -582,6 +630,97 @@ body:has(.campus-shell) {
   border: 1px solid #d6aa6f;
   color: #5c3d12;
   font-size: 13px;
+}
+
+.setup-avatar-section {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.setup-avatar-heading {
+  font-size: 13px;
+  font-weight: 700;
+  color: #243f3b;
+}
+.setup-gender-tabs {
+  display: inline-flex;
+  gap: 6px;
+}
+.setup-avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.setup-avatar-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border: 1.5px solid #c3d4c5;
+  border-radius: 10px;
+  background: #fcfdf9;
+  color: #243f3b;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    transform 0.16s ease;
+}
+.setup-avatar-card:hover {
+  border-color: #6c8f79;
+  transform: translateY(-1px);
+}
+.setup-avatar-card.active {
+  border-color: #253d3a;
+  background: #edf5ec;
+  box-shadow: 0 4px 12px rgba(37, 61, 58, 0.14);
+}
+.setup-avatar-portrait {
+  width: 78px;
+  height: 85px;
+  display: block;
+}
+.setup-avatar-meta {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.setup-avatar-meta strong {
+  font-size: 14px;
+  color: #1f3734;
+}
+.setup-avatar-style {
+  font-size: 12px;
+  color: #4f6b64;
+  font-weight: 600;
+}
+.setup-avatar-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+.setup-avatar-tags span {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #dce8db;
+  color: #243f3b;
+}
+.setup-avatar-meta p {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #4b615b;
+}
+@media (max-width: 720px) {
+  .setup-avatar-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .setup-outfit-picker {

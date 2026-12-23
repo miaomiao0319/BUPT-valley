@@ -26,7 +26,10 @@ export function MiniGameHost({
         kind={challenge.gameId}
         seed={challenge.options.seed}
         externalPaused={state === 'paused'}
-        registerRuntime={(runtime) => manager.registerRuntime(challenge.challengeId, runtime)}
+        challengeId={challenge.challengeId}
+        registerRuntime={manager.registerRuntime}
+        focusManagedExternally={focusManagedExternally}
+        {...(onActivityChange && { onActivityChange })}
         finish={manager.createFinishHandler()}
       />
     );
