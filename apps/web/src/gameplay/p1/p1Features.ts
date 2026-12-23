@@ -68,6 +68,10 @@ export function placeLabel(locationId: string): string {
 
 export function badgeLabel(badgeId: string): string {
   const labels: Record<string, string> = {
+    'course:physics': '大学物理满分奖章',
+    'course:art': '艺术鉴赏满分奖章',
+    'course:chinese': '大学语文满分奖章',
+    'course:politics': '思政满分奖章',
     'course:math': '高等数学满分奖章',
     'course:pe': '大学体育满分奖章',
     'course:computer': '计算机基础满分奖章',
@@ -215,12 +219,12 @@ export function buildOutfitView(snapshot: Snapshot, currentLocationId: string | 
 export function buildBoardItems(snapshot: Snapshot, currentLocationId: string | null): BoardItem[] {
   const noEnergy = snapshot.resources.energy === 0;
   const items: BoardItem[] = eventBoard(snapshot).map((ev) => {
-    const atPlace = currentLocationId === ev.locationId;
+    const atPlace = ev.global || currentLocationId === ev.locationId;
     const rewardText = `校园经验 +${ev.exp}${ev.coins > 0 ? `，邮币 +${ev.coins}` : ''}`;
     if (noEnergy) {
       return {
         id: ev.id,
-        title: `${ev.title}（${placeLabel(ev.locationId)}）`,
+        title: `${ev.title}（${ev.global ? '全校' : placeLabel(ev.locationId)}）`,
         category: '任务',
         description: `当日随机校园事件。奖励：${rewardText}。`,
         status: 'blocked',
@@ -230,16 +234,16 @@ export function buildBoardItems(snapshot: Snapshot, currentLocationId: string | 
     if (!atPlace) {
       return {
         id: ev.id,
-        title: `${ev.title}（${placeLabel(ev.locationId)}）`,
+        title: `${ev.title}（${ev.global ? '全校' : placeLabel(ev.locationId)}）`,
         category: '任务',
-        description: `当日随机校园事件。奖励：${rewardText}。请前往${placeLabel(ev.locationId)}参加。`,
+        description: `当日随机校园事件。奖励：${rewardText}。请前往${ev.global ? '全校' : placeLabel(ev.locationId)}参加。`,
         status: 'blocked',
-        reason: `需前往${placeLabel(ev.locationId)}参加`,
+        reason: `需前往${ev.global ? '全校' : placeLabel(ev.locationId)}参加`,
       };
     }
     return {
       id: ev.id,
-      title: `${ev.title}（${placeLabel(ev.locationId)}）`,
+      title: `${ev.title}（${ev.global ? '全校' : placeLabel(ev.locationId)}）`,
       category: '任务',
       description: `当日随机校园事件。奖励：${rewardText}。`,
       status: 'available',
