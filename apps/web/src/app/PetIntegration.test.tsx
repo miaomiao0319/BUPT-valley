@@ -55,6 +55,8 @@ function setupWorldMock(initialPos: [number, number, number], initialNearby: Nea
     visit: vi.fn(),
     showOverview: vi.fn(),
     setPlayerOutfit: vi.fn(),
+    setPlayerBaseModel: vi.fn(),
+    setTimeOfDay: vi.fn(),
     getSnapshot: () => ({ sceneId: 'shahe-campus', position: pos, rotationY: 0 }),
     restoreSnapshot: (snapshot) => {
       pos = [...snapshot.position] as [number, number, number];
@@ -70,6 +72,9 @@ function setupWorldMock(initialPos: [number, number, number], initialNearby: Nea
     enterDormRoom: vi.fn(() => false),
     setDormPhase: vi.fn(),
     exitDormRoom: vi.fn(),
+    getCameraYaw: vi.fn(() => 0),
+    enterCanteen: vi.fn(() => false),
+    exitCanteen: vi.fn(),
   });
 
   return {

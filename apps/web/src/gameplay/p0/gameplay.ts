@@ -7,6 +7,7 @@ import {
   type PetId,
 } from './pets.js';
 import {
+  type SleepValue,
   advanceClock,
   createInitialClock,
   isLateReturnWindow,
@@ -39,6 +40,8 @@ import {
   type State,
   type Timetable,
 } from './model.js';
+import { TERM_RULES, termTimetable, pendingLesson, actionStamp } from './term.js';
+import { eventPlan } from './campus.js';
 import { prepareRecovery, validateSnapshot } from './snapshot.js';
 import {
   validCampus,
@@ -63,12 +66,23 @@ import {
   validateTimetable,
 } from './timetable.js';
 
+// Keep the domain independent of the Three.js renderer. Old saves may still
+// contain 'default' or a retired ID. Only explicit changes use the allowlist.
+export const BASE_MODEL_IDS = Object.freeze([
+  'girl-linxi',
+  'girl-suwan',
+  'girl-xiaotao',
+  'boy-chenyu',
+  'boy-linmo',
+  'boy-luoyang',
+] as const);
 type Options = {
   storeFactory?: StoreFactory;
   idFactory?: () => string;
   onObserverError?: (error: unknown) => void;
 };
 const isBusy = (state: Snapshot) =>
+  pendingLesson(state) !== null ||
   state.courses.records.some(
     (r) => r.challengeStatus === 'offered' || r.challengeStatus === 'in-progress',
   );
@@ -124,10 +138,58 @@ function recordTransitions(
   }
 }
 
-function createState(config: NewGameConfig, id: () => string): Result<State> {
+// Count absolute 12-minute boundaries, including sleep. Publish only after
+// the whole domain (attendance, resources, events, end of term) is consistent.
+function applyTime(
+  s: State,
+  move: SleepValue & { fractionalMinute?: number },
+  events: GameplayEvent[],
+) {
+  const modern = s.modelVersion === 4 && !s.legacyTerm;
+  const from = (s.clock.day - 1) * 1440 + s.clock.minuteOfDay;
+  const until = move.semesterEnded
+    ? 7 * 1440
+    : (move.clock.day - 1) * 1440 + move.clock.minuteOfDay;
+  if (modern) {
+    const loss =
+      Math.floor(until / TERM_RULES.hungerMinutes) - Math.floor(from / TERM_RULES.hungerMinutes);
+    if (loss) s.resources = { ...s.resources, hunger: Math.max(0, s.resources.hunger - loss) };
+  }
+  const plan = modern
+    ? eventPlan(s).filter((e) => !s.campus!.decisions.some((d) => d.id === e.id))
+    : [];
+  function announce(day: number) {
+    for (const e of plan) {
+      const start = (day - 1) * 1440 + e.startsAt;
+      if (e.day === day && from < start && start <= until)
+        events.push({ type: 'campus.activated', id: e.id, day });
+    }
+  }
+  for (const t of move.transitions) {
+    announce(t.dayEnded);
+    for (const e of plan)
+      if (e.day === t.dayEnded) events.push({ type: 'campus.expired', id: e.id, day: e.day });
+    recordTransitions(s, [t], events);
+  }
+  if (!move.semesterEnded) announce(move.clock.day);
+  s.clock = { ...move.clock, fractionalMinute: move.fractionalMinute ?? 0 };
+  if (move.semesterEnded) finishSemester(s, events);
+  else expireClasses(s);
+}
+function jump(s: State, minutes: number, events: GameplayEvent[]) {
+  const moved = advanceClock(
+    s.clock,
+    minutes * 1000,
+    { gameMinutesPerRealSecond: 1 },
+    s.clock.fractionalMinute,
+  );
+  if (!moved.ok) throw Error('Invalid clock in transaction');
+  applyTime(s, moved.data, events);
+}
+function createState(config: NewGameConfig, id: () => string, modern: boolean): Result<State> {
   const rules = { ...DEFAULT_RULES, ...config.rules };
   if (!validRules(rules)) return fail('INVALID_RULES');
-  const table = validateTimetable(config.timetable ?? defaultTimetable());
+  const table = validateTimetable(config.timetable ?? defaultTimetable(), modern);
   if (!table.ok) return table;
   const nickname = config.nickname ?? '北邮er';
   const model = config.baseModelId ?? 'default';
@@ -158,7 +220,7 @@ function createState(config: NewGameConfig, id: () => string): Result<State> {
         randomStartState: seed,
         usedChallengeIds: [],
       },
-      courses: planCourses(table.data, seed, 1),
+      courses: planCourses(table.data, seed, 1, modern),
       days: [dayRecord(1)],
       inventory: { outfitIds: ['default'] },
       pets: initialPets(),
@@ -201,15 +263,24 @@ export function createP1Gameplay(config: NewGameConfig = {}, options: Options = 
     true,
   );
 }
-function createEngine(config: NewGameConfig, options: Options, p1: boolean) {
+export function createV1Gameplay(config: NewGameConfig = {}, options: Options = {}) {
+  return createEngine(
+    { ...config, timetable: config.timetable ?? termTimetable() },
+    options,
+    true,
+    true,
+  );
+}
+function createEngine(config: NewGameConfig, options: Options, p1: boolean, v4 = false) {
   const allowed = (t: Timetable) =>
     p1 || t.names.every((n) => n.courseId === 'math' || n.courseId === 'pe');
   const id = options.idFactory ?? (() => crypto.randomUUID());
-  const initial = createState(config, id);
+  const initial = createState(config, id, v4);
   if (!initial.ok) return initial;
   if (!allowed(initial.data.courses.timetable)) return fail('P1_DISABLED');
   if (p1) {
-    initial.data.modelVersion = 3;
+    initial.data.modelVersion = v4 ? 4 : 3;
+    if (v4) initial.data.legacyTerm = false;
     initial.data.campus = freshCampus();
   }
   const store = (options.storeFactory ?? createMemoryStore)(deepFreeze(initial.data));
@@ -285,13 +356,22 @@ function createEngine(config: NewGameConfig, options: Options, p1: boolean) {
       return ok(undefined);
     }
     const next = mutable(current);
-    next.clock = { ...advanced.data.clock, fractionalMinute: advanced.data.fractionalMinute };
     const events: GameplayEvent[] = [];
-    recordTransitions(next, advanced.data.transitions, events);
-    expireClasses(next, advanced.data.semesterEnded);
-    if (advanced.data.semesterEnded) finishSemester(next, events);
+    applyTime(next, advanced.data, events);
     publish(next, events);
     return ok(undefined);
+  }
+
+  function setBaseModel(baseModelId: string): Result<{ baseModelId: string; changed: boolean }> {
+    const check = active();
+    if (!check.ok) return check;
+    const state = check.data;
+    if (!state.campus) return fail('P1_DISABLED');
+    if (!BASE_MODEL_IDS.some((id) => id === baseModelId)) return fail('UNKNOWN_BASE_MODEL');
+    if (state.profile.baseModelId === baseModelId) return ok({ baseModelId, changed: false });
+    state.profile.baseModelId = baseModelId;
+    publish(state);
+    return ok({ baseModelId, changed: true });
   }
 
   function editTimetable(table: Timetable) {
@@ -311,12 +391,13 @@ function createEngine(config: NewGameConfig, options: Options, p1: boolean) {
     ) {
       return fail('TIMETABLE_LOCKED');
     }
-    const valid = validateTimetable(table);
+    if (state.legacyTerm) return fail('TIMETABLE_LOCKED');
+    const valid = validateTimetable(table, v4);
     if (!valid.ok) return valid;
     if (!allowed(valid.data)) return fail('P1_DISABLED');
     if (state.campus?.randomCalls === false) state.campus.randomCalls = true;
     if (state.campus?.leave) return fail('TIMETABLE_LOCKED');
-    state.courses = planCourses(valid.data, state.random.seed, state.semester.semesterNumber);
+    state.courses = planCourses(valid.data, state.random.seed, state.semester.semesterNumber, v4);
     publish(state);
     return ok(reader.getState().courses.warnings);
   }
@@ -338,6 +419,15 @@ function createEngine(config: NewGameConfig, options: Options, p1: boolean) {
     if (!attendanceInfo(state, sessionId)?.open) {
       return fail('ATTENDANCE_CLOSED');
     }
+    if (v4 && !state.legacyTerm) {
+      if (state.resources.energy === 0) return fail('INSUFFICIENT_ENERGY');
+      record.attendance = 'attended';
+      record.lesson = 'pending';
+      record.studyKnowledge = 0;
+      currentDay(state).attended++;
+      publish(state);
+      return ok({ knowledgeGained: 0, offer: false, duplicate: false });
+    }
     const tx = applyResourceAction(state.resources, 'courseAttendance');
     if (!tx.ok) return tx;
     const progress = state.courses.progress.find((p) => p.courseId === session.courseId)!;
@@ -352,6 +442,37 @@ function createEngine(config: NewGameConfig, options: Options, p1: boolean) {
     return ok({ knowledgeGained: gain, offer: record.selected, duplicate: false });
   }
 
+  function chooseLesson(sessionId: string, choice: 'study' | 'leave', semesterId: string) {
+    const check = active(true);
+    if (!check.ok) return check;
+    const s = check.data;
+    if (s.semester.semesterId !== semesterId || pendingLesson(s) !== sessionId)
+      return fail('NO_PENDING_LESSON');
+    if (choice !== 'leave' && choice !== 'study') return fail('INVALID_CHOICE');
+    const i = s.courses.records.findIndex((r) => r.sessionId === sessionId);
+    const record = s.courses.records[i]!,
+      course = s.courses.timetable.sessions[i]!.courseId;
+    record.lesson = choice;
+    const events: GameplayEvent[] = [];
+    if (choice === 'study') {
+      const tx = applyResourceDelta(s.resources, { energy: -TERM_RULES.studyEnergy });
+      if (!tx.ok) return tx;
+      s.resources = tx.data.after;
+      const p = s.courses.progress.find((x) => x.courseId === course)!;
+      record.studyKnowledge = Math.min(100 - p.knowledge, TERM_RULES.courses[course][1]);
+      p.knowledge += record.studyKnowledge;
+      jump(s, TERM_RULES.studyMinutes, events);
+      if (record.selected) {
+        record.challengeStatus = 'offered';
+        events.push({ type: 'course.offered', courseSessionId: sessionId });
+      }
+    } else if (record.selected) record.challengeStatus = 'skipped';
+    publish(s, events);
+    return ok({
+      knowledgeGained: record.studyKnowledge!,
+      offer: record.challengeStatus === 'offered',
+    });
+  }
   function skipChallenge(sessionId: string) {
     const check = active(true);
     if (!check.ok) return check;
@@ -516,7 +637,13 @@ function createEngine(config: NewGameConfig, options: Options, p1: boolean) {
     return ok(undefined);
   }
 
-  function resourceAction(action: ResourceActionId, context: InteractionContext, foodId = 'meal') {
+  function resourceAction(
+    action: ResourceActionId,
+    context: InteractionContext,
+    foodId = 'meal',
+    minutes = 60,
+    stamp?: string,
+  ) {
     const check = active();
     if (!check.ok) return check;
     const state = check.data;
@@ -536,6 +663,42 @@ function createEngine(config: NewGameConfig, options: Options, p1: boolean) {
       return fail('DAILY_LIMIT');
     if (action === 'dormRest' && state.resources.energy === 100) return fail('ALREADY_FULL');
     if (action === 'cafeteriaMeal' && state.resources.hunger === 100) return fail('ALREADY_FULL');
+    if (v4 && !state.legacyTerm && (action === 'dormRest' || action === 'cafeteriaMeal')) {
+      if (stamp !== undefined && stamp !== actionStamp(state)) return fail('STALE_CLOCK');
+      if (![30, 60, 120].includes(minutes)) return fail('INVALID_DURATION');
+      if (!state.resources.energy) return fail('INSUFFICIENT_ENERGY');
+      if (state.clock.day === 7 && state.clock.minuteOfDay + minutes > 1440)
+        return fail('TERM_OVERRUN');
+      const events: GameplayEvent[] = [];
+      const before = state.resources;
+      const beforeMinute = state.clock.minuteOfDay;
+      d[counter]++;
+      jump(state, minutes, events);
+      const tx = applyResourceDelta(
+        state.resources,
+        action === 'dormRest'
+          ? { energy: TERM_RULES.rest[minutes as 30 | 60 | 120] }
+          : { coins: -TERM_RULES.mealCost, hunger: TERM_RULES.mealHunger },
+      );
+      if (!tx.ok) return tx;
+      state.resources = tx.data.after;
+      const requestedHunger =
+        tx.data.requestedDelta.hunger -
+        (Math.floor((beforeMinute + minutes) / TERM_RULES.hungerMinutes) -
+          Math.floor(beforeMinute / TERM_RULES.hungerMinutes));
+      const receipt = {
+        ...tx.data,
+        before,
+        requestedDelta: { ...tx.data.requestedDelta, hunger: requestedHunger },
+        clampedResources:
+          state.resources.hunger - before.hunger !== requestedHunger
+            ? [...new Set([...tx.data.clampedResources, 'hunger' as const])]
+            : tx.data.clampedResources,
+        actualDelta: { ...tx.data.actualDelta, hunger: state.resources.hunger - before.hunger },
+      };
+      publish(state, events);
+      return ok(receipt);
+    }
     const tx = applyResourceAction(state.resources, action);
     if (!tx.ok) return tx;
     state.resources = tx.data.after;
@@ -559,7 +722,16 @@ function createEngine(config: NewGameConfig, options: Options, p1: boolean) {
   }
 
   function recomputeCourseKnowledge(state: State) {
-    const knowledge = { math: 0, pe: 0, computer: 0, english: 0 };
+    const knowledge = {
+      physics: 0,
+      politics: 0,
+      chinese: 0,
+      art: 0,
+      math: 0,
+      pe: 0,
+      computer: 0,
+      english: 0,
+    };
     for (const [i, session] of state.courses.timetable.sessions.entries()) {
       const r = state.courses.records[i]!;
       if (r.attendance !== 'attended') continue;
@@ -693,11 +865,8 @@ function createEngine(config: NewGameConfig, options: Options, p1: boolean) {
     if (!tx.ok) return tx;
     state.resources = tx.data.after;
     currentDay(state).slept = true;
-    state.clock = { ...moved.data.clock, fractionalMinute: 0 };
     const events: GameplayEvent[] = [];
-    recordTransitions(state, moved.data.transitions, events);
-    expireClasses(state, moved.data.semesterEnded);
-    if (moved.data.semesterEnded) finishSemester(state, events);
+    applyTime(state, moved.data, events);
     publish(state, events);
     return ok({
       clock: reader.getState().clock,
@@ -713,11 +882,17 @@ function createEngine(config: NewGameConfig, options: Options, p1: boolean) {
     if (state.semester.semesterNumber >= 500) return fail('SEMESTER_LIMIT');
     const table = validateTimetable(
       timetable ??
-        (state.campus?.randomCalls === false ? campusTimetable() : state.courses.timetable),
+        (v4
+          ? termTimetable()
+          : state.campus?.randomCalls === false
+            ? campusTimetable()
+            : state.courses.timetable),
+      v4,
     );
     if (!table.ok) return table;
     if (!allowed(table.data)) return fail('P1_DISABLED');
     if (p1) state.campus = freshCampus();
+    if (v4) state.legacyTerm = false;
     let semesterId: string;
     try {
       semesterId = id();
@@ -743,7 +918,7 @@ function createEngine(config: NewGameConfig, options: Options, p1: boolean) {
       usedChallengeIds: state.semester.usedChallengeIds,
     };
     state.clock = { ...createInitialClock(), fractionalMinute: 0 };
-    state.courses = planCourses(table.data, state.random.seed, state.semester.semesterNumber);
+    state.courses = planCourses(table.data, state.random.seed, state.semester.semesterNumber, v4);
     state.days = [dayRecord(1)];
     // Candidate default: new term restores energy; all other personal resources carry over.
     state.resources = { ...state.resources, energy: 100 };
@@ -757,11 +932,16 @@ function createEngine(config: NewGameConfig, options: Options, p1: boolean) {
     const prepared = prepareRecovery(input);
     if (!prepared.ok) return prepared;
     if (!p1 && prepared.data.modelVersion === 3) return fail('P1_DISABLED');
+    if (!v4 && prepared.data.modelVersion === 4) return fail('V4_REQUIRED');
     const restored = mutable(prepared.data);
     if (p1 && restored.modelVersion === 2) {
       restored.modelVersion = 3;
       restored.campus = freshCampus(false);
       if (!validCampus(restored)) return fail('INVALID_CAMPUS');
+    }
+    if (v4 && restored.modelVersion !== 4) {
+      restored.modelVersion = 4;
+      restored.legacyTerm = true;
     }
     confirmedChallengeId = null;
     publish(restored);
@@ -784,8 +964,10 @@ function createEngine(config: NewGameConfig, options: Options, p1: boolean) {
       commands: Object.freeze({
         ...campusCommands(active, publish),
         petAction,
+        setBaseModel,
         editTimetable,
         checkIn,
+        chooseLesson,
         skipChallenge,
         acceptChallenge,
         confirmChallengeCheckpoint,
@@ -798,9 +980,10 @@ function createEngine(config: NewGameConfig, options: Options, p1: boolean) {
         adjustResources,
         correctAbsence,
         excuseAbsence,
-        buyFood: (foodId: string, context: InteractionContext) =>
-          resourceAction('cafeteriaMeal', context, foodId),
-        rest: (context: InteractionContext) => resourceAction('dormRest', context),
+        buyFood: (foodId: string, context: InteractionContext, stamp?: string) =>
+          resourceAction('cafeteriaMeal', context, foodId, TERM_RULES.mealMinutes, stamp),
+        rest: (context: InteractionContext, minutes = 60, stamp?: string) =>
+          resourceAction('dormRest', context, 'meal', minutes, stamp),
         campusActivity: (context: InteractionContext) => resourceAction('campusActivity', context),
         campusPartTime: (context: InteractionContext) => resourceAction('campusPartTime', context),
       }),

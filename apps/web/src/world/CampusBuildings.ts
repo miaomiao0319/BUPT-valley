@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createBlockMesh, paint, pixelPaint } from './BlockMesh';
 import { type BuildingKind } from './CampusLayout';
 
-type Exterior = Exclude<BuildingKind, 'teaching'>;
+type Exterior = Exclude<BuildingKind, 'teaching' | 'library'>;
 type Surface = THREE.MeshStandardMaterial;
 type Collision = { x: number; z: number; width: number; depth: number; height: number };
 
@@ -31,6 +31,13 @@ export function campusMaterials() {
     ),
     yannanSpandrel: pixelPaint('tile', '#5e5650', ['#6b625b', '#635b54', '#706760'], 0.28, 0.88),
     yannanPortal: pixelPaint('tile', '#9e5332', ['#b5613b', '#aa5935', '#bd6840'], 0.24, 0.8),
+    canteenGlow: new THREE.MeshStandardMaterial({
+      color: 0xf7ebd2,
+      emissive: new THREE.Color(0xffe1a8),
+      emissiveIntensity: 0.48,
+      roughness: 0.22,
+    }),
+    canteenAccent: paint(0x0ea672),
   };
 }
 
@@ -326,7 +333,10 @@ export function createExterior(
       const hall = volume(w * 0.19, -d * 0.11, w * 0.58, d * 0.58, front, 1, 3.4, m.gray, 'solid');
       const lobbyX = w * 0.3;
       glazing(lobbyX, d * 0.203, 1.39, w * 0.19, 2.62, 3);
-      for (const x of [w * 0.255, w * 0.475]) box(0.49, 3, 0.52, x, 1.52, d * 0.419, m.gray);
+      for (const x of [w * 0.255, w * 0.475]) {
+        box(0.49, 3, 0.52, x, 1.52, d * 0.419, m.gray);
+        collision.push({ x, z: d * 0.419, width: 0.49, depth: 0.52, height: 3 });
+      }
       volume(-w * 0.37, -d * 0.18, w * 0.25, d * 0.57, 0, 3, 3, m.gray, 'wide');
       glazing(-w * 0.375, d * 0.109, 4.53, w * 0.095, 8.61, 2);
 
@@ -337,6 +347,15 @@ export function createExterior(
       rail(w * 0.365, d * 0.461, 3.17, w * 0.24, true);
       box(w * 0.175, 2.61, 0.19, -w * 0.18, 1.85, d * 0.489, m.gray);
       glazing(-w * 0.18, d * 0.493 + 0.13, 1.82, w * 0.146, 2.31, 4);
+      // Walk-in double glass entrance door with warm interior glow, stainless push handles & welcome mat
+      box(2.18, 2.24, 0.12, -w * 0.18, 1.66, d * 0.493 + 0.16, m.sash);
+      box(1.96, 2.08, 0.06, -w * 0.18, 1.66, d * 0.493 + 0.19, m.canteenGlow);
+      box(0.06, 2.12, 0.08, -w * 0.18, 1.66, d * 0.493 + 0.22, m.sash);
+      for (const side of [-1, 1]) {
+        box(0.04, 0.52, 0.08, -w * 0.18 + side * 0.14, 1.56, d * 0.493 + 0.26, m.silver);
+      }
+      box(1.5, 0.22, 0.08, -w * 0.18, 2.84, d * 0.493 + 0.25, m.canteenAccent);
+      box(2.1, 0.03, 0.68, -w * 0.18, 0.565, d * 0.498 + 0.22, m.canteenAccent);
       box(w * 0.214, 0.24, 0.82, -w * 0.18, 3.01, d * 0.495, m.concrete);
       steps(-w * 0.18, d * 0.498, w * 0.24, 0.55, 1.35, 4);
       signX = -w * 0.12;
@@ -364,7 +383,10 @@ export function createExterior(
         'wide',
       );
       box(w * 0.92, 0.33, d * 0.85, -w * 0.07, upper + 0.32, -d * 0.04, m.concrete);
-      for (const x of [-w * 0.4, w * 0.14]) box(0.36, 5.79, 0.39, x, 2.89, d * 0.42, m.stone);
+      for (const x of [-w * 0.4, w * 0.14]) {
+        box(0.36, 5.79, 0.39, x, 2.89, d * 0.42, m.stone);
+        collision.push({ x, z: d * 0.42, width: 0.36, depth: 0.39, height: 5.79 });
+      }
       steps(w * 0.3, d * 0.16, w * 0.2, 2.85, d * 0.32, 16);
       box(w * 0.31, 0.67, 0.18, -w * 0.1, 5.96, d * 0.478, m.brick);
       signX = -w * 0.1;
@@ -384,7 +406,10 @@ export function createExterior(
         const x = w * (0.13 + j * 0.054);
         windows(x, 6.86, d * 0.283, w * 0.032, 2.75, 'front');
       }
-      for (const x of [w * 0.2, w * 0.4]) box(0.41, 2.74, 0.43, x, 1.37, d * 0.25, m.stone);
+      for (const x of [w * 0.2, w * 0.4]) {
+        box(0.41, 2.74, 0.43, x, 1.37, d * 0.25, m.stone);
+        collision.push({ x, z: d * 0.25, width: 0.41, depth: 0.43, height: 2.74 });
+      }
       box(w * 0.59, 0.25, d * 0.88, -w * 0.22, 5.42, d * 0.01, m.concrete);
       signX = -w * 0.19;
       for (let i = 0; i < 4; i++) {
@@ -402,7 +427,10 @@ export function createExterior(
       for (let i = 0; i < 6; i++)
         windows(w * (0.11 + i * 0.053), 6.05 - i * 0.16, d * 0.286, 0.27, 3.5, 'front');
       box(w * 0.67, 0.24, d * 0.24, w * 0.035, 2.96, d * 0.37, m.stone);
-      for (const x of [-w * 0.27, w * 0.31]) box(0.38, 2.96, 0.4, x, 1.48, d * 0.458, m.stone);
+      for (const x of [-w * 0.27, w * 0.31]) {
+        box(0.38, 2.96, 0.4, x, 1.48, d * 0.458, m.stone);
+        collision.push({ x, z: d * 0.458, width: 0.38, depth: 0.4, height: 2.96 });
+      }
       steps(w * 0.18, d * 0.482, w * 0.13, 0.66, 1.6, 4);
       rail(w * 0.035, d * 0.487, 3.08, w * 0.66, false);
       signX = w * 0.235;
@@ -553,15 +581,9 @@ export function createExterior(
       box(span, 0.91, d * 0.5, center, 12.39, d * 0.225, m.brick);
       box(span + 0.09, 0.14, d * 0.506, center, 12.89, d * 0.225, m.concrete);
       for (let i = 0; i <= 5; i++) {
-        box(
-          0.64,
-          11.98,
-          0.68,
-          center + span * (i / 5 - 0.5),
-          6.0,
-          d * 0.462,
-          i < 2 ? m.stone : m.brick,
-        );
+        const colX = center + span * (i / 5 - 0.5);
+        box(0.64, 11.98, 0.68, colX, 6.0, d * 0.462, i < 2 ? m.stone : m.brick);
+        collision.push({ x: colX, z: d * 0.462, width: 0.64, depth: 0.68, height: 11.98 });
       }
       // Tall glazing belongs in the eastern wall. The front remains an open portico.
       const endX = w * 0.489;
@@ -578,7 +600,19 @@ export function createExterior(
         box(0.17, 0.22, d * 0.482, center + span * (i / 6 - 0.5), 11.99, d * 0.219, m.sash);
       }
       steps(w * 0.14, d * 0.194, w * 0.37, 2.08, d * 0.29, 13);
-      box(w * 0.37, 0.2, d * 0.18, w * 0.14, 1.98, d * 0.108, m.stone);
+      // Solid landing terrace sealed flush against the back wall and continuous with the top step.
+      const landingFront = d * 0.198;
+      const landingBack = -d * 0.015;
+      const landingDepth = landingFront - landingBack;
+      const landingZ = (landingFront + landingBack) / 2;
+      box(w * 0.37, 2.08, landingDepth, w * 0.14, 1.04, landingZ, m.stone);
+      collision.push({
+        x: w * 0.14,
+        z: landingZ,
+        width: w * 0.37,
+        depth: landingDepth,
+        height: 2.08,
+      });
       signX = center;
       signZ = d * 0.478;
       signY = 12.38;
@@ -586,8 +620,16 @@ export function createExterior(
     }
     case 'design': {
       volume(0, -0.42, w * 0.93, d * 0.87, 0, 5, 2.68, m.brick, 'wide');
-      for (const side of [-1, 1])
+      for (const side of [-1, 1]) {
         box(w * 0.125, 13.7, 0.71, side * w * 0.448, 6.84, d * 0.414, m.stone);
+        collision.push({
+          x: side * w * 0.448,
+          z: d * 0.414,
+          width: w * 0.125,
+          depth: 0.71,
+          height: 13.7,
+        });
+      }
       box(w * 0.99, 0.52, 0.69, 0, 13.53, d * 0.415, m.stone);
       glazing(-w * 0.13, d * 0.427, 1.43, w * 0.45, 2.56, 6);
       box(w * 0.53, 0.26, 1.75, -w * 0.14, 2.86, d * 0.44, m.black);

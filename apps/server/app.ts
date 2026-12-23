@@ -18,21 +18,5 @@ export function createApp(trustProxy = false) {
     async () => ({ status: 'ok' as const }),
   );
 
-  app.post(
-    '/prototype/validate',
-    {
-      schema: {
-        body: Type.Object(
-          { day: Type.Integer({ minimum: 1, maximum: 7 }) },
-          {
-            additionalProperties: false,
-          },
-        ),
-        response: { 200: Type.Object({ day: Type.Integer() }) },
-      },
-    },
-    async ({ body }) => ({ day: body.day }),
-  );
-
   return app;
 }

@@ -1,5 +1,23 @@
 # A · AI 辅助开发记录
 
+## 2026-12-22 · V1 最终联调与 PR #27 评审收尾
+
+- **任务目标**：完成 V1 正式 App 联调（`createP1Gameplay`、四课挑战、v3 存档迁移与 6 体素角色）并按 PR #27 独立审核意见完成 4 项收尾修复（同步 `origin/main` 与 D PR #26、修复室内食堂用餐地点映射、修复课程面板签到挑战状态机转换并补充真实状态机回归测试、更新交接与开发日志）。
+- **AI 使用方式与人工参与**：用户提供审核意见并执行 `git fetch`/`git merge origin/main`；AI 负责冲突合并审查、代码修复、状态机与食堂回归测试编写、全量自动化验证及文档记录；所有提交与推送由用户本地复核执行。
+- **核心改动文件**：
+  - `apps/web/src/ui/CampusOverlays.tsx`：按 `origin/main` 保留 D 最终弹窗与小游戏接口，解决两处合并冲突。
+  - `apps/web/src/app/PrototypeIntegration.tsx`：正式挑战切换为 `manager.initializeFormal`，对齐 `ChallengeInvite`/`ChallengeResultView` 接口；统一室内外用餐流程（`locationId: 'flavor'` + 操作保护 + 自动保存）；新增 `enterChallengeDialogue` 与 `campusUiKey` 确保 `MENU -> EXPLORING -> DIALOGUE` 合法转换及面板/时钟/移动恢复。
+  - `apps/web/src/app/V1Integration.test.tsx`：接入真实 `GameModeManager`，新增室内食堂用餐与课程面板签到挑战（拒绝/接受）回归测试。
+  - `docs/06-tracking/handoff/A.md`、`docs/06-tracking/AI_DEV_LOG/A.md`：补充本轮联调与修复记录。
+- **实际命令与结果**：
+  - `npm run format:check`：通过
+  - `npm run typecheck`、`npm run typecheck:server`：通过
+  - `npm run lint`：通过
+  - `npm test`：Web 38 文件 **252/252** 通过；Server **16/16** 通过
+  - B 业务专项 Node 测试（8 个 `*.node-test.mjs`）：**129/129** 通过
+  - `npm run build`：通过（Vite 生产构建 1.01s，存在既有 chunk > 500 kB 提示）
+- **关联分支与限制**：分支 `A-cyc`（更新原 PR #27，基于 `origin/main` `90abba8`）；未改动 `wordWhack.ts`、`.env.example` 与未跟踪目录。本轮已完成自动化回归验证，推送后需配合 B/C/D 进行最终试玩联合验收。
+
 ## 建筑交互区域
 
 - 实现应用层入口范围判定、地点变化及交互请求事件，临时提示支持 E 和点击；将签到、用餐、休息从联调按钮移至建筑附近。浏览器验证教学楼签到；自动测试覆盖四个地点、范围外拒绝及进入离开事件。typecheck、lint、118 项 Web 测试及构建通过，其他地点未逐一浏览器验证；未提交。

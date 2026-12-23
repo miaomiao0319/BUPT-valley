@@ -1,6 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie';
 
-// Internal candidate. Shared SaveData and the business snapshot schema are pending review.
+// Structural local-save envelope. Business and world validation are injected by the App.
 export interface LocalSaveData {
   schemaVersion: number;
   contentVersion: string;

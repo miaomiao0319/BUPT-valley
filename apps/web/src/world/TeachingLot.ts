@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import { createBlockMesh, paint, pixelPaint } from './BlockMesh';
 
 export const lotHalfSize = 65;
@@ -124,138 +123,14 @@ export function createTeachingLot() {
   return group;
 }
 
-export type WalkerInteraction = 'none' | 'eat' | 'stroke' | 'head-bump' | 'high-five' | 'photo';
+import {
+  buildPlayerAvatarWalker,
+  type CampusWalkerHandle,
+  type WalkerInteraction,
+} from './PlayerAvatarCatalog';
 
-export function createCampusWalker() {
-  const skin = paint(0xefb58d);
-  const hair = paint(0x3f302d);
-  const jacket = paint(0xf0e8d7);
-  const trim = paint(0x684752);
-  const pants = paint(0x364550);
-  const shoe = paint(0x354049);
-  const sole = paint(0xe6dfce);
-  const pack = paint(0x9a4f44);
-  const pocket = paint(0xbf7560);
-  const eye = paint(0x322b2e);
-  const torso = createBlockMesh();
-  torso.box(0.42, 0.42, 0.23, 0, 0.96, 0, jacket);
-  torso.box(0.42, 0.064, 0.24, 0, 0.779, 0, trim);
-  torso.box(0.02, 0.32, 0.02, 0, 0.96, 0.119, trim);
-  torso.box(0.13, 0.09, 0.135, 0, 1.18, 0, skin);
-  torso.box(0.39, 0.38, 0.34, 0, 1.39, 0, skin);
-  torso.box(0.41, 0.101, 0.36, 0, 1.556, -0.013, hair);
-  torso.box(0.41, 0.207, 0.089, 0, 1.434, -0.142, hair);
-  torso.box(0.22, 0.077, 0.08, -0.084, 1.498, 0.14, hair);
-  torso.box(0.053, 0.15, 0.275, -0.179, 1.465, -0.025, hair);
-  for (const side of [-1, 1]) {
-    torso.box(0.033, 0.045, 0.01, side * 0.093, 1.387, 0.173, eye);
-    torso.box(0.038, 0.315, 0.025, side * 0.135, 0.999, 0.127, pack);
-  }
-  torso.box(0.325, 0.344, 0.146, 0, 0.962, -0.172, pack);
-  torso.box(0.252, 0.128, 0.045, 0, 0.925, -0.251, pocket);
-  torso.box(0.136, 0.025, 0.018, 0, 0.951, -0.279, sole);
+export type { CampusWalkerHandle, WalkerInteraction };
 
-  const hipY = 0.66;
-  const group = new THREE.Group();
-  const upperBody = new THREE.Group();
-  upperBody.position.set(0, hipY, 0);
-  const torsoMesh = torso.finish();
-  torsoMesh.position.y = -hipY;
-  upperBody.add(torsoMesh);
-  group.add(upperBody);
-
-  function limb(side: number, arm: boolean) {
-    const part = createBlockMesh();
-    if (arm) {
-      part.box(0.113, 0.304, 0.144, 0, -0.143, 0, jacket);
-      part.box(0.114, 0.042, 0.145, 0, -0.283, 0, trim);
-      part.box(0.103, 0.096, 0.128, 0, -0.34, 0, skin);
-    } else {
-      part.box(0.17, 0.56, 0.175, 0, -0.28, 0, pants);
-      part.box(0.181, 0.108, 0.256, 0, -0.555, 0.045, shoe);
-      part.box(0.184, 0.034, 0.259, 0, -0.617, 0.045, sole);
-    }
-    const pivot = part.finish();
-    if (arm) {
-      pivot.position.set(side * 0.275, 1.12 - hipY, 0);
-      upperBody.add(pivot);
-    } else {
-      pivot.position.set(side * 0.105, 0.654, 0);
-      group.add(pivot);
-    }
-    return pivot;
-  }
-  const leftArm = limb(-1, true);
-  const rightArm = limb(1, true);
-  const leftLeg = limb(-1, false);
-  const rightLeg = limb(1, false);
-  return {
-    group,
-    stride(phase: number, moving: boolean) {
-      upperBody.rotation.set(0, 0, 0);
-      leftArm.rotation.z = 0;
-      rightArm.rotation.z = 0;
-      const swing = moving ? Math.sin(phase) * 0.62 : 0;
-      leftLeg.rotation.x = rightArm.rotation.x = swing;
-      rightLeg.rotation.x = leftArm.rotation.x = -swing;
-    },
-    setInteraction(action: WalkerInteraction, phase: number) {
-      upperBody.rotation.set(0, 0, 0);
-      leftArm.rotation.set(0, 0, 0);
-      rightArm.rotation.set(0, 0, 0);
-      leftLeg.rotation.set(0, 0, 0);
-      rightLeg.rotation.set(0, 0, 0);
-
-      switch (action) {
-        case 'eat': {
-          // Gentle forward lean placing/serving food
-          upperBody.rotation.x = 0.34;
-          rightArm.rotation.x = -0.92 + Math.sin(phase * 3) * 0.12;
-          leftArm.rotation.x = -0.24;
-          break;
-        }
-        case 'stroke': {
-          // Lean forward and pet smoothly with right hand
-          upperBody.rotation.x = 0.42;
-          rightArm.rotation.x = -1.04 + Math.sin(phase * 3.4) * 0.16;
-          rightArm.rotation.z = -0.16 + Math.cos(phase * 3.4) * 0.14;
-          leftArm.rotation.x = -0.2;
-          break;
-        }
-        case 'head-bump': {
-          // Warm forward crouch welcoming the cat's head bump
-          upperBody.rotation.x = 0.46 + Math.sin(phase * 3.2) * 0.08;
-          leftArm.rotation.x = -0.68;
-          leftArm.rotation.z = 0.2;
-          rightArm.rotation.x = -0.68;
-          rightArm.rotation.z = -0.2;
-          break;
-        }
-        case 'high-five': {
-          // Reach right hand out to high-five the dog's raised paw
-          upperBody.rotation.x = 0.22;
-          rightArm.rotation.x = -1.16 + Math.sin(phase * 4) * 0.2;
-          rightArm.rotation.z = -0.12;
-          leftArm.rotation.x = -0.14;
-          break;
-        }
-        case 'photo': {
-          // Cheerful campus photo wave pose facing the camera
-          upperBody.rotation.z = -0.05;
-          rightArm.rotation.x = -2.42 + Math.sin(phase * 2.2) * 0.12;
-          rightArm.rotation.z = -0.28;
-          leftArm.rotation.x = -0.2;
-          leftArm.rotation.z = 0.16;
-          break;
-        }
-        case 'none':
-        default:
-          break;
-      }
-    },
-    setOutfitColors(jacketHex: string, trimHex?: string) {
-      jacket.color.set(jacketHex);
-      if (trimHex) trim.color.set(trimHex);
-    },
-  };
+export function createCampusWalker(baseModelId?: string): CampusWalkerHandle {
+  return buildPlayerAvatarWalker(baseModelId);
 }

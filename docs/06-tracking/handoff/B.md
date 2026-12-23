@@ -125,3 +125,8 @@ B 内部入口 gameplay/p0 的 petInfo 和 commands.petAction。30 好感解锁�
 ## 2026-12-22 · B-P1-01 至 10 业务层
 
 基于 28ab3d3，新增四课入口 createP1Gameplay、点名/请假/补签、事件、衣橱和成长查询，复用活动、兼职与双宠。见 apps/web/src/gameplay/p0/P1.md。独立业务测试和自动平衡模拟已执行。A 仍须接入新入口及存档协调，D 对齐正式挑战，C 复验真实本地及云端恢复，B-P1-10 待集成试玩。原 P0 入口保留。未标记合并。
+
+## 2026-12-23 · V1 试玩修复（B）
+
+基于 7ff6ca6 的本地快照。V1-01/02/03/04/06/09/13 业务实现和测试已完成，待评审与 A/C/D 联调。详见 apps/web/src/gameplay/p0/PLAYTEST.md。A 切换 createV1Gameplay 与 termTimetable，检查 pendingLesson 并处理 chooseLesson 的 offer，按 actionStamp 确认休息和用餐。D 根据 eventMarkers 和 eventBoard 处理地图及弹窗。C 复验 v4 跨端迁移、旧档备份和冲突。原四课入口保留，旧档当学期沿用原规则。真实七天试玩未执行。
+补充角色切换。A/D 使用 commands.setBaseModel(id)，按 data.changed 调度保存，既有 profile.baseModelId 订阅同步渲染。四课及八课均支持，无额外存档字段。

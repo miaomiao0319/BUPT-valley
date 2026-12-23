@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  createGameplay,
-  checkInStart,
-  checkInEnd,
+  attendanceInfo,
+  createP1Gameplay,
+  gameIdFor,
+  P1_RULES,
   prepareRecovery,
   petInfo,
-  type ChallengeConfig,
+  type P1ChallengeConfig,
   type PetAction,
   type PetId,
   type RewardResult,
@@ -26,16 +27,11 @@ import { CampusUI, type CampusData } from '../ui/CampusUI';
 import { AttendancePanel, CampusBoard, type CommandResult } from '../ui/CampusFeatures';
 import { OutfitPanel } from '../ui/CampusCollection';
 import {
-  applyP1Command,
   buildAttendanceView,
   buildBoardItems,
   buildOutfitView,
-  buildSemesterEvaluation,
-  createInitialP1State,
-  findOutfitSpec,
-  restoreP1State,
-  syncRollCallsForClock,
-  type P1State,
+  buildSemesterSummary,
+  findOutfitStyle,
 } from '../gameplay/p1/p1Features';
 import type { GameApplication } from './GameApplication';
 import {
@@ -83,9 +79,6 @@ export function PrototypeIntegration({
     | 'practice'
     | null
   >(null);
-  const [p1, setP1] = useState<P1State>(() => createInitialP1State());
-  const p1Ref = useRef<P1State>(p1);
-  p1Ref.current = p1;
   const [sound] = useState(() => createSoundEffects());
   const [soundEnabled, setSoundEnabled] = useState(() => sound.getSettings().soundEnabled);
   const [services] = useState<AccountServices>(
@@ -104,7 +97,7 @@ export function PrototypeIntegration({
   const [resultClosed, setResultClosed] = useState(false);
   const sleepTime = useRef({ day: 0, minuteOfDay: 0 });
   const [gameplay] = useState(() => {
-    const result = createGameplay({ rules: { checkInWindowMinutes: 11 } });
+    const result = createP1Gameplay();
     if (!result.ok) throw new Error('Unable to initialize gameplay');
     return result.data;
   });
@@ -136,8 +129,8 @@ export function PrototypeIntegration({
   const [gameOpen, setGameOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [offer, setOffer] = useState<string | null>(null);
-  const [challenge, setChallenge] = useState<Readonly<ChallengeConfig> | null>(null);
-  const challengeRef = useRef<Readonly<ChallengeConfig> | null>(null);
+  const [challenge, setChallenge] = useState<Readonly<P1ChallengeConfig> | null>(null);
+  const challengeRef = useRef<Readonly<P1ChallengeConfig> | null>(null);
   const [reward, setReward] = useState<Readonly<RewardResult> | null>(null);
   const [challengeSave, setChallengeSave] = useState<'idle' | 'saving' | 'failed' | 'saved'>(
     'idle',
@@ -145,6 +138,7 @@ export function PrototypeIntegration({
   const releaseLock = useRef<(() => void) | null>(null);
   const repositoryGeneration = useRef(0);
   const challengePhase = useRef<'none' | 'checkpoint' | 'playing' | 'reward' | 'error'>('none');
+  const [campusUiKey, setCampusUiKey] = useState(0);
   const [showTasks, setShowTasks] = useState(false);
   const [petFeedback, setPetFeedback] = useState('');
   const [bestFriendUnlocked, setBestFriendUnlocked] = useState<{
@@ -157,6 +151,7 @@ export function PrototypeIntegration({
     day: number;
     stage: 'night-bed' | 'sleeping' | 'morning-wake' | 'morning-roam';
   } | null>(null);
+  const [inCanteen, setInCanteen] = useState(false);
   const snapshot = useSyncExternalStore(
     gameplay.stateReader.subscribe,
     gameplay.stateReader.getState,
@@ -208,6 +203,23 @@ export function PrototypeIntegration({
       setDormCutscene(null);
       application.exitDormRoom?.(dormId);
     });
+  }, [application]);
+
+  useEffect(() => {
+    const unsubEnter = application.onCanteenEnterRequested?.((canteenId) => {
+      if (application.getMode() !== 'EXPLORING' || application.isFocusPaused()) return;
+      if (application.enterCanteen?.(canteenId)) {
+        setInCanteen(true);
+      }
+    });
+    const unsubExit = application.onCanteenExitRequested?.((canteenId) => {
+      setInCanteen(false);
+      application.exitCanteen?.(canteenId);
+    });
+    return () => {
+      unsubEnter?.();
+      unsubExit?.();
+    };
   }, [application]);
 
   useEffect(() => {
@@ -349,7 +361,7 @@ export function PrototypeIntegration({
         contentVersion: 'integration-playtest-1',
         appWriteId: crypto.randomUUID(),
         world,
-        game: { ...gameplay.getSnapshot(), p1: p1Ref.current },
+        game: gameplay.getSnapshot(),
       },
     };
     pendingWrite.current = request;
@@ -504,18 +516,7 @@ export function PrototypeIntegration({
       return;
     }
     try {
-      manager.initialize({
-        challengeId: current.challengeId,
-        courseId: current.courseId,
-        courseSessionId: current.courseSessionId,
-        gameId: current.gameId,
-        options: {
-          ...defaultChallengeOptions,
-          seed: current.randomSeed,
-          target: current.target2048,
-          duration: current.durationSeconds ?? defaultChallengeOptions.duration,
-        },
-      });
+      manager.initializeFormal(current);
       application.setMode('EXPLORING');
       application.setMode('MINIGAME');
       challengePhase.current = 'playing';
@@ -627,6 +628,16 @@ export function PrototypeIntegration({
     return application.getInteractionLocation()?.businessLocationId ?? null;
   }
 
+  function enterChallengeDialogue(sessionId: string) {
+    setPanel(null);
+    setCampusUiKey((n) => n + 1);
+    if (application.getMode() === 'MENU') {
+      application.setMode('EXPLORING');
+    }
+    application.setMode('DIALOGUE');
+    setOffer(sessionId);
+  }
+
   function checkIn() {
     if (application.getMode() !== 'EXPLORING' || busyRef.current || saveErrorRef.current) return;
     const locationId = currentLocation();
@@ -635,30 +646,27 @@ export function PrototypeIntegration({
       (s) =>
         s.day === now.clock.day &&
         s.locationId === locationId &&
-        checkInStart(s) <= now.clock.minuteOfDay &&
-        checkInEnd(s, now.rules) > now.clock.minuteOfDay &&
-        now.courses.records.find((r) => r.sessionId === s.sessionId)?.attendance === 'pending',
+        attendanceInfo(now, s.sessionId)?.open === true,
     );
     if (!locationId || !session) {
-      setNotice('请在上课时间到对应教学地点签到');
+      setNotice('请在点名签到窗口内到对应教学地点签到');
       return;
     }
     const result = gameplay.commands.checkIn(session.sessionId, { locationId });
     if (!result.ok) {
-      setNotice(`签到失败：${result.error.code}`);
+      setNotice(lifeError(result.error.code));
       return;
     }
     setNotice(`签到成功，知识 +${result.data.knowledgeGained}`);
     if (result.data.offer) {
-      setOffer(session.sessionId);
-      application.setMode('DIALOGUE');
+      enterChallengeDialogue(session.sessionId);
     }
     void autoSave();
   }
 
-  function lifeAction(action: 'meal' | 'rest') {
+  function lifeAction(action: 'meal' | 'rest', explicitLocationId?: string) {
     if (application.getMode() !== 'EXPLORING' || busyRef.current || saveErrorRef.current) return;
-    const locationId = currentLocation();
+    const locationId = explicitLocationId ?? currentLocation();
     if (!locationId) {
       setNotice('请先接近对应地点');
       return;
@@ -670,7 +678,10 @@ export function PrototypeIntegration({
     setNotice(
       result.ok ? (action === 'meal' ? '用餐成功' : '休息成功') : lifeError(result.error.code),
     );
-    if (result.ok) void autoSave();
+    if (result.ok) {
+      if (action === 'meal') sound.play('reward');
+      void autoSave();
+    }
   }
 
   function handlePetAction(action: PetAction, petId: PetId) {
@@ -884,12 +895,9 @@ export function PrototypeIntegration({
         return false;
       }
       slot.current = { id, name: loaded.data.name };
-      const restoredP1 = restoreP1State(
-        (loaded.data.data.game as Record<string, unknown> | null)?.p1,
-      );
-      p1Ref.current = restoredP1;
-      setP1(restoredP1);
-      const restoredOutfit = findOutfitSpec(restoredP1.equippedOutfitId);
+      const restoredProfile = gameplay.stateReader.getState().profile;
+      application.setPlayerBaseModel?.(restoredProfile.baseModelId);
+      const restoredOutfit = findOutfitStyle(restoredProfile.equippedOutfitId);
       application.setPlayerOutfit?.(restoredOutfit.color, restoredOutfit.trimColor);
       application.exitPhotoMode?.();
       application.syncFollowingPet?.(gameplay.stateReader.getState().pets.following, {
@@ -915,7 +923,8 @@ export function PrototypeIntegration({
         (record) =>
           record.challengeStatus === 'in-progress' || record.challengeStatus === 'offered',
       );
-      const needsUpgrade = (loaded.data.data.game as { modelVersion?: number }).modelVersion === 1;
+      const loadedVersion = (loaded.data.data.game as { modelVersion?: number }).modelVersion;
+      const needsUpgrade = loadedVersion === 1 || loadedVersion === 2;
       let persisted = true;
       if (interrupted || needsUpgrade) {
         try {
@@ -1067,16 +1076,16 @@ export function PrototypeIntegration({
   }
   async function newGameWithSetup(setup: NewGameSetupResult): Promise<void> {
     if (busyRef.current) return;
-    const fresh = createGameplay({
+    const fresh = createP1Gameplay({
+      nickname: setup.nickname,
+      baseModelId: setup.baseModelId,
       timetable: setup.timetable,
-      rules: { checkInWindowMinutes: 11 },
     });
     if (!fresh.ok) return;
     gameplay.restoreSnapshot(fresh.data.getSnapshot(), true);
-    const initialP1 = createInitialP1State(setup.outfitId);
-    p1Ref.current = initialP1;
-    setP1(initialP1);
-    const spec = findOutfitSpec(initialP1.equippedOutfitId);
+    const createdProfile = gameplay.stateReader.getState().profile;
+    application.setPlayerBaseModel?.(createdProfile.baseModelId);
+    const spec = findOutfitStyle(createdProfile.equippedOutfitId);
     application.setPlayerOutfit?.(spec.color, spec.trimColor);
     slot.current = {
       id: crypto.randomUUID(),
@@ -1107,15 +1116,28 @@ export function PrototypeIntegration({
     const messages: Record<string, string> = {
       ALREADY_FULL: '已经满了，无需重复操作',
       INSUFFICIENT_COINS: '邮币不足',
+      INSUFFICIENT_CAMPUS_EXP: '校园经验不足',
       INSUFFICIENT_ENERGY: '体力不足，请回宿舍睡觉',
       INSUFFICIENT_HUNGER: '饥饿值不足，请先去食堂用餐',
       STALE_CLOCK: '时间已变化，请重新确认',
       WRONG_LOCATION: '请前往对应地点',
       DAILY_LIMIT: '今日已达上限',
       SESSION_NOT_FOUND: '课程场次不存在',
+      ATTENDANCE_CLOSED: '当前不在该课程的点名签到窗口内',
+      CHALLENGE_BUSY: '请先完成当前课堂挑战',
       NOT_ABSENT: '该课程并非缺勤状态，无法补签',
       NOT_PENDING: '该课程非待签到状态，无法请假',
       SESSION_EXPIRED: '该课程签到窗口已过，无法请假',
+      LEAVE_USED: '本学期请假次数已用完',
+      LEAVE_CLOSED: '点名已开始或课程已过，无法请假',
+      CARD_ALREADY_REDEEMED: '本学期已兑换过补签卡',
+      NO_MAKEUP_CARD: '当前没有可用的补签卡',
+      EVENT_CLOSED: '该校园事件已处理或已过期',
+      OUTFIT_LOCKED: '该服装尚未满足解锁条件',
+      OUTFIT_NOT_OWNED: '尚未拥有该服装',
+      ALREADY_OWNED: '已拥有该服装',
+      UNKNOWN_OUTFIT: '未找到该服装',
+      P1_DISABLED: '当前存档模式不支持此操作',
     };
     return messages[code] ?? '操作失败：' + code;
   }
@@ -1163,24 +1185,28 @@ export function PrototypeIntegration({
     }
   }
   const names = new Map(snapshot.courses.timetable.names.map((item) => [item.courseId, item.name]));
-  const courses = snapshot.courses.timetable.sessions.map((session) => ({
-    id: session.sessionId,
-    day: session.day,
-    name: names.get(session.courseId) ?? session.courseId,
-    time: time(session.startMinute),
-    place: session.locationId === 'teaching' ? '教学实验综合楼' : '学生活动中心',
-    attendance: (
-      {
-        pending: '未签到',
-        attended: '已签到',
-        absent: '缺勤',
-        excused: '已请假',
-      } as const
-    )[
-      snapshot.courses.records.find((record) => record.sessionId === session.sessionId)
-        ?.attendance ?? 'pending'
-    ],
-  }));
+  const courses = snapshot.courses.timetable.sessions.map((session) => {
+    const status = attendanceInfo(snapshot, session.sessionId)?.status ?? 'pending';
+    const attendanceLabel =
+      (
+        {
+          pending: '未签到',
+          attended: '已签到',
+          absent: '缺勤',
+          excused: '已请假',
+          leave: '已请假',
+          'made-up': '已补签',
+        } as Record<string, string>
+      )[status] ?? '未签到';
+    return {
+      id: session.sessionId,
+      day: session.day,
+      name: names.get(session.courseId) ?? session.courseId,
+      time: time(session.startMinute),
+      place: session.locationId === 'teaching' ? '教学实验综合楼' : '学生活动中心',
+      attendance: attendanceLabel,
+    };
+  });
   const next = courses.find(
     (course, i) =>
       course.day === snapshot.clock.day &&
@@ -1188,71 +1214,107 @@ export function PrototypeIntegration({
   );
   const currentCoins = snapshot.resources.coins;
   const currentExp = snapshot.resources.campusExp;
-  const atTeachingBuilding =
-    location?.businessLocationId === 'teaching' || location?.businessLocationId === 'activity';
+  const currentLocId = location?.businessLocationId ?? null;
 
   useEffect(() => {
-    const spec = findOutfitSpec(p1.equippedOutfitId);
+    application.setPlayerBaseModel?.(snapshot.profile.baseModelId);
+  }, [application, snapshot.profile.baseModelId]);
+
+  useEffect(() => {
+    const spec = findOutfitStyle(snapshot.profile.equippedOutfitId);
     application.setPlayerOutfit?.(spec.color, spec.trimColor);
-  }, [application, p1.equippedOutfitId]);
+  }, [application, snapshot.profile.equippedOutfitId]);
 
   useEffect(() => {
-    let cancelled = false;
-    const synced = syncRollCallsForClock(snapshot, p1Ref.current);
-    if (synced !== p1Ref.current) {
-      queueMicrotask(() => {
-        if (!cancelled) setP1(synced);
-      });
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [snapshot]);
+    application.setTimeOfDay?.(snapshot.clock.minuteOfDay);
+  }, [application, snapshot.clock.minuteOfDay]);
 
   async function runP1Command(commandId: string): Promise<CommandResult> {
-    const liveSnapshot = gameplay.getSnapshot();
-    const outcome = applyP1Command(commandId, liveSnapshot, p1Ref.current, atTeachingBuilding);
-    if (!outcome.ok) {
+    const locationId = currentLocation() ?? 'shahe-campus';
+    let okMessage: string | null = null;
+    let errCode: string | null = null;
+
+    if (commandId.startsWith('checkin:')) {
+      const sessionId = commandId.slice('checkin:'.length);
+      const res = gameplay.commands.checkIn(sessionId, { locationId });
+      if (res.ok) {
+        okMessage = `签到成功，知识 +${res.data.knowledgeGained}`;
+        if (res.data.offer) {
+          enterChallengeDialogue(sessionId);
+        }
+      } else {
+        errCode = res.error.code;
+      }
+    } else if (commandId === 'exchange:card') {
+      const res = gameplay.commands.redeemMakeupCard();
+      if (res.ok) okMessage = `已消耗 ${P1_RULES.makeupCost} 校园经验兑换 1 张补签卡。`;
+      else errCode = res.error.code;
+    } else if (commandId.startsWith('correct:')) {
+      const sessionId = commandId.slice('correct:'.length);
+      const res = gameplay.commands.useMakeupCard(sessionId);
+      if (res.ok) okMessage = '补签成功，该场缺勤已标记为已补签。';
+      else errCode = res.error.code;
+    } else if (commandId.startsWith('leave:')) {
+      const sessionId = commandId.slice('leave:'.length);
+      const res = gameplay.commands.requestLeave(sessionId);
+      if (res.ok) okMessage = '请假申请成功，本场课程不计入出勤分母。';
+      else errCode = res.error.code;
+    } else if (commandId.startsWith('event:join:')) {
+      const eventId = commandId.slice('event:join:'.length);
+      const res = gameplay.commands.resolveEvent(eventId, 'join', { locationId });
+      if (res.ok) okMessage = '已参与校园事件并领取奖励。';
+      else errCode = res.error.code;
+    } else if (commandId.startsWith('event:ignore:')) {
+      const eventId = commandId.slice('event:ignore:'.length);
+      const res = gameplay.commands.resolveEvent(eventId, 'ignore', { locationId });
+      if (res.ok) okMessage = '已忽略该校园事件。';
+      else errCode = res.error.code;
+    } else if (commandId === 'activity:campus') {
+      const res = gameplay.commands.campusActivity({ locationId });
+      if (res.ok) okMessage = '已参加今日校园活动。';
+      else errCode = res.error.code;
+    } else if (commandId === 'activity:part-time') {
+      const res = gameplay.commands.campusPartTime({ locationId });
+      if (res.ok) okMessage = '已完成今日校园兼职。';
+      else errCode = res.error.code;
+    } else if (commandId.startsWith('buy:')) {
+      const outfitId = commandId.slice('buy:'.length);
+      const res = gameplay.commands.buyOutfit(outfitId, { locationId });
+      if (res.ok) okMessage = '已获取该服装，可在衣柜中随时换装。';
+      else errCode = res.error.code;
+    } else if (commandId.startsWith('equip:')) {
+      const outfitId = commandId.slice('equip:'.length);
+      const res = gameplay.commands.equipOutfit(outfitId);
+      if (res.ok) {
+        const style = findOutfitStyle(outfitId);
+        application.setPlayerOutfit?.(style.color, style.trimColor);
+        okMessage = '已切换服装外观。';
+      } else {
+        errCode = res.error.code;
+      }
+    } else {
       sound.play('fail');
-      return { ok: false, message: outcome.message };
+      return { ok: false, message: '不支持的操作指令。' };
     }
-    if (outcome.attendanceMutation) {
-      const mut = outcome.attendanceMutation;
-      const mutRes =
-        mut.kind === 'correct'
-          ? gameplay.commands.correctAbsence(mut.sessionId, mut.expBonus)
-          : gameplay.commands.excuseAbsence(mut.sessionId);
-      if (!mutRes.ok) {
-        const msg = lifeError(mutRes.error.code);
-        sound.play('fail');
-        setNotice(msg);
-        return { ok: false, message: msg };
-      }
+
+    if (errCode) {
+      const msg = lifeError(errCode);
+      sound.play('fail');
+      setNotice(msg);
+      return { ok: false, message: msg };
     }
-    if (outcome.resourceDelta) {
-      const deltaRes = gameplay.commands.adjustResources(outcome.resourceDelta);
-      if (!deltaRes.ok) {
-        const msg = lifeError(deltaRes.error.code);
-        sound.play('fail');
-        setNotice(msg);
-        return { ok: false, message: msg };
-      }
-    }
-    p1Ref.current = outcome.nextState;
-    setP1(outcome.nextState);
-    if (outcome.equippedSpec) {
-      application.setPlayerOutfit?.(outcome.equippedSpec.color, outcome.equippedSpec.trimColor);
-    }
+
+    const message = okMessage ?? '操作成功';
     sound.play('reward');
-    setNotice(outcome.message);
+    setNotice(message);
     setDirty(true);
     if (!busyRef.current && slot.current.id) void autoSave();
-    return { ok: true, message: outcome.message };
+    return { ok: true, message };
   }
 
-  const attendanceView = buildAttendanceView(snapshot, p1, atTeachingBuilding);
-  const boardItems = buildBoardItems(snapshot, p1);
-  const outfitItems = buildOutfitView(snapshot, p1);
+  const attendanceView = buildAttendanceView(snapshot, currentLocId);
+  const boardItems = buildBoardItems(snapshot, currentLocId);
+  const outfitItems = buildOutfitView(snapshot, currentLocId);
   const p1SessionId = `${slot.current.id || 'session'}:${snapshot.semester.semesterNumber}:${snapshot.clock.day}`;
 
   const data: CampusData = {
@@ -1322,10 +1384,7 @@ export function PrototypeIntegration({
       (session) =>
         session.day === snapshot.clock.day &&
         session.locationId === location.businessLocationId &&
-        checkInStart(session) <= snapshot.clock.minuteOfDay &&
-        checkInEnd(session, snapshot.rules) > snapshot.clock.minuteOfDay &&
-        snapshot.courses.records.find((record) => record.sessionId === session.sessionId)
-          ?.attendance === 'pending',
+        attendanceInfo(snapshot, session.sessionId)?.open === true,
     );
 
   useEffect(() => {
@@ -1602,31 +1661,69 @@ export function PrototypeIntegration({
         </div>
       </div>
     );
+  if (inCanteen)
+    return (
+      <div className="dorm-cutscene-hud" role="dialog" aria-label="学生餐厅室内">
+        <div className="dorm-cutscene-bar">
+          <div>
+            <strong>学生餐厅 · 食堂一层大厅</strong>
+            <span>
+              按 WASD / 方向键在食堂内自由走动，走到南侧玻璃双开门即可走出食堂。
+              {notice ? `（${notice}）` : ''}
+            </span>
+          </div>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button
+              type="button"
+              className="dorm-exit-btn"
+              disabled={busy || !!saveError}
+              onClick={() => lifeAction('meal', 'flavor')}
+            >
+              窗口用餐
+            </button>
+            <button
+              type="button"
+              className="dorm-exit-btn"
+              onClick={() => {
+                setInCanteen(false);
+                application.exitCanteen?.('student');
+              }}
+            >
+              走出食堂
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   if (semester && !saveError && !gameOpen) {
-    const evaluation = buildSemesterEvaluation(snapshot, p1);
+    const summary = buildSemesterSummary(snapshot);
     return (
       <div className="prototype-game">
         <section className="prototype-game-card" role="dialog" aria-label="学期结算">
           <h2>第{semester.semesterNumber}学期结算</h2>
-          <p>{evaluation.evaluation}</p>
+          {summary.currentTerm && (
+            <p>
+              {summary.currentTerm.evaluation} · 平均知识 {summary.currentTerm.average}
+              {summary.currentTerm.attendanceRate !== null
+                ? ` · 出勤率 ${summary.currentTerm.attendanceRate}%`
+                : ''}
+            </p>
+          )}
           {semester.courses.map((c) => (
             <p key={c.courseId}>
-              {c.name} · 等级 {evaluation.courseGrades[c.courseId] ?? 'C'} · 出勤 {c.attended}/
-              {c.total} · 知识 {c.knowledge}
+              {c.name} · 出勤 {c.attended}/{c.total} · 知识 {c.knowledge}
             </p>
           ))}
           <p>
-            完成任务 {semester.tasksCompleted} · 到访地点 {semester.visitedLocations} · 参与校园事件{' '}
-            {p1.eventsParticipated}
+            完成任务 {semester.tasksCompleted} · 到访地点 {semester.visitedLocations} · 校园活动{' '}
+            {semester.activities} · 校园兼职 {semester.jobs}
           </p>
-          <p>{semester.badges.join(' · ')}</p>
           <div aria-label="学期成就">
-            {evaluation.achievements.map((ach) => (
-              <p key={ach.id}>
-                {ach.unlocked ? '★ ' : '○ '}
-                {ach.name}（{ach.condition}）
-              </p>
-            ))}
+            {summary.badges.length > 0 ? (
+              <p>已收集徽章：{summary.badges.map((b) => b.label).join(' · ')}</p>
+            ) : (
+              <p>本学期暂未解锁徽章</p>
+            )}
           </div>
           <button
             disabled={busy}
@@ -1634,14 +1731,6 @@ export function PrototypeIntegration({
               if (busyRef.current) return;
               const next = gameplay.commands.startNextSemester();
               if (next.ok) {
-                const nextP1: P1State = {
-                  ...p1Ref.current,
-                  leaveSlips: 2,
-                  rollCalls: [],
-                  completedEvents: [],
-                };
-                p1Ref.current = nextP1;
-                setP1(nextP1);
                 sound.play('success');
                 resume();
                 setNotice('新学期开始');
@@ -1683,6 +1772,7 @@ export function PrototypeIntegration({
     <>
       <div className="prototype-hud" inert={mode !== 'EXPLORING' && mode !== 'MENU'}>
         <CampusUI
+          key={campusUiKey}
           data={data}
           {...(!debug ? { saveFeedback: view } : {})}
           onPanelChange={(open) => application.setMode(open ? 'MENU' : 'EXPLORING')}
@@ -1698,8 +1788,8 @@ export function PrototypeIntegration({
             attendance: (
               <AttendancePanel
                 notices={attendanceView.notices}
-                cards={p1.makeupCards}
-                exchangeCondition="每 25 邮币可兑换 1 张补签卡，用于消除缺勤记录。"
+                cards={attendanceView.cards}
+                exchangeCondition={attendanceView.exchangeCondition}
                 exchange={attendanceView.exchange}
                 corrections={attendanceView.corrections}
                 leave={attendanceView.leave}
@@ -1772,6 +1862,17 @@ export function PrototypeIntegration({
                 ? '用餐'
                 : '休息'}
           </button>
+          {location.id === 'student' && (
+            <button
+              onClick={() => {
+                if (application.enterCanteen?.('student')) {
+                  setInCanteen(true);
+                }
+              }}
+            >
+              进入食堂
+            </button>
+          )}
           {location.action === 'rest' && (
             <button
               disabled={!!saveError}
@@ -1809,13 +1910,26 @@ export function PrototypeIntegration({
       {offer && session && !challenge && !busy && !saveError && (
         <ChallengeInvite
           key={offer}
-          invitation={{
-            courseName: names.get(session.courseId) ?? session.courseId,
-            game:
-              session.courseId === 'math'
-                ? { kind: '2048', targetTile: snapshot.rules.target2048 }
-                : { kind: 'runner', durationSeconds: snapshot.rules.runnerDurationSeconds },
-          }}
+          invitation={(() => {
+            const courseName = names.get(session.courseId) ?? session.courseId;
+            const gameId = gameIdFor(session.courseId);
+            if (gameId === '2048') {
+              return {
+                courseName,
+                game: { kind: '2048' as const, targetTile: snapshot.rules.target2048 },
+              };
+            }
+            if (gameId === 'runner') {
+              return {
+                courseName,
+                game: {
+                  kind: 'runner' as const,
+                  durationSeconds: snapshot.rules.runnerDurationSeconds,
+                },
+              };
+            }
+            return { courseName, game: { kind: gameId } };
+          })()}
           onAccept={acceptOffer}
           onDecline={() => {
             const result = gameplay.commands.skipChallenge(offer);
@@ -1882,6 +1996,7 @@ export function PrototypeIntegration({
         <ChallengeResultView
           key={reward.challengeId}
           resolution={null}
+          gameId={finished.gameId}
           score={finished.score}
           outcome={finished.outcome}
           rewards={[
