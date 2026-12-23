@@ -423,6 +423,50 @@ export class GameApplication {
       this.pendingTimeOfDay = minuteOfDay;
     }
   }
+  private eventMarkers: readonly {
+    id: string;
+    locationId: string;
+    day: number;
+    startsAt: number;
+    expiresAt: number;
+    active: boolean;
+    remainingMinutes: number;
+  }[] = [];
+  private eventMarkerListeners = new Set<() => void>();
+  readonly getEventMarkers = () => this.eventMarkers;
+  readonly subscribeEventMarkers = (listener: () => void) => {
+    this.eventMarkerListeners.add(listener);
+    return () => {
+      this.eventMarkerListeners.delete(listener);
+    };
+  };
+  setEventMarkers(
+    markers: readonly {
+      id: string;
+      locationId: string;
+      day: number;
+      startsAt: number;
+      expiresAt: number;
+      active: boolean;
+      remainingMinutes: number;
+    }[],
+  ) {
+    if (this.disposed) return;
+    if (
+      this.eventMarkers.length === markers.length &&
+      this.eventMarkers.every(
+        (prev, index) =>
+          prev.id === markers[index]!.id &&
+          prev.locationId === markers[index]!.locationId &&
+          prev.remainingMinutes === markers[index]!.remainingMinutes &&
+          prev.active === markers[index]!.active,
+      )
+    ) {
+      return;
+    }
+    this.eventMarkers = markers;
+    for (const listener of [...this.eventMarkerListeners]) listener();
+  }
   setMode(mode: GameMode): boolean {
     if (this.disposed) return false;
     const previousMode = this.getMode();
@@ -449,6 +493,7 @@ export class GameApplication {
     this.photoListeners.clear();
     this.dormExitListeners.clear();
     this.focusPauseListeners.clear();
+    this.eventMarkerListeners.clear();
     this.modes.dispose();
     this.input.dispose();
     this.world?.dispose();
