@@ -66,19 +66,40 @@ function buildingStyleFor(site: CampusSite): BuildingStyle {
   return { fill: '#9db1a6', stroke: '#f3f7f4' };
 }
 
+export type CampusEventMarker = {
+  id: string;
+  locationId: string;
+  day: number;
+  startsAt: number;
+  expiresAt: number;
+  active: boolean;
+  remainingMinutes: number;
+};
+
 export type CampusMapModalProps = {
   position: [number, number, number] | null;
   cameraYaw: number;
   petStates: Record<PetId, PetRuntimeState> | null;
   petVariants: Record<PetId, PetVariantId>;
+  eventMarkers?: readonly CampusEventMarker[];
   onClose: () => void;
 };
+
+function markerCoordinates(locationId: string): readonly [number, number] | null {
+  const alias =
+    locationId === 'dorm' ? 'north-dorm-a' : locationId === 'cafeteria' ? 'flavor' : locationId;
+  const site =
+    sites.find((s) => s.id === alias) ??
+    (alias === 'flavor' ? sites.find((s) => s.id === 'student') : undefined);
+  return site ? site.approach : null;
+}
 
 export function CampusMapModal({
   position,
   cameraYaw,
   petStates,
   petVariants,
+  eventMarkers = [],
   onClose,
 }: CampusMapModalProps) {
   // Default to view-aligned mode so W always points UP and D always points RIGHT on the 2D map.
@@ -484,6 +505,35 @@ export function CampusMapModal({
                 );
               })}
 
+            {/* Active campus location event markers (non-spoiler) */}
+            {eventMarkers
+              .filter((marker) => marker.active)
+              .map((marker) => {
+                const coords = markerCoordinates(marker.locationId);
+                if (!coords) return null;
+                const [mx, my] = coords;
+                return (
+                  <g
+                    key={marker.id}
+                    transform={`translate(${mx} ${my - 28}) rotate(${-mapRotateDeg})`}
+                    aria-label={`校园事件标记（剩余 ${Math.max(0, marker.remainingMinutes)} 分钟）`}
+                  >
+                    <circle r="22" fill="#f59e0b" fillOpacity="0.28" />
+                    <circle r="15" fill="#d97706" stroke="#fffbeb" strokeWidth="3.5" />
+                    <text
+                      x="0"
+                      y="6"
+                      textAnchor="middle"
+                      fontSize="20"
+                      fontWeight="900"
+                      fill="#ffffff"
+                    >
+                      !
+                    </text>
+                  </g>
+                );
+              })}
+
             {/* Player marker + live camera FOV cone */}
             {playerMapX !== null && playerMapY !== null && (
               <g
@@ -540,6 +590,12 @@ export function CampusMapModal({
           <span className="campus-map-legend-item">
             <span className="campus-map-swatch" style={{ background: '#698e8d' }} /> 宿舍区
           </span>
+          {eventMarkers.some((m) => m.active) && (
+            <span className="campus-map-legend-item">
+              <span className="campus-map-swatch" style={{ background: '#d97706' }} /> 校园事件（
+              {eventMarkers.filter((m) => m.active).length} 处进行中）
+            </span>
+          )}
           {PET_IDS.map((petId) => {
             const variantId = petVariants[petId];
             const spec = getPetVariantSpec(variantId);

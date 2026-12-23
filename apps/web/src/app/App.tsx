@@ -7,6 +7,9 @@ import { CampusMapModal } from './CampusMapModal';
 import './CampusPreview.css';
 import { PrototypeIntegration } from './PrototypeIntegration';
 
+const EMPTY_EVENT_MARKERS: ReturnType<GameApplication['getEventMarkers']> = [];
+const NOOP_SUBSCRIBE = () => () => {};
+
 export function App({
   debug = import.meta.env.DEV && new URLSearchParams(window.location.search).get('debug') === '1',
 }: { debug?: boolean } = {}) {
@@ -14,14 +17,19 @@ export function App({
   const app = useRef<GameApplication | null>(null);
   const [application, setApplication] = useState<GameApplication | null>(null);
   const mode = useSyncExternalStore(
-    application?.subscribeMode ?? (() => () => {}),
+    application?.subscribeMode ?? NOOP_SUBSCRIBE,
     application?.getMode ?? (() => 'EXPLORING'),
     () => 'EXPLORING',
   );
   const focusPaused = useSyncExternalStore(
-    application?.subscribeFocusPause ?? (() => () => {}),
+    application?.subscribeFocusPause ?? NOOP_SUBSCRIBE,
     application?.isFocusPaused ?? (() => false),
     () => false,
+  );
+  const eventMarkers = useSyncExternalStore(
+    application?.subscribeEventMarkers ?? NOOP_SUBSCRIBE,
+    application?.getEventMarkers ?? (() => EMPTY_EVENT_MARKERS),
+    () => EMPTY_EVENT_MARKERS,
   );
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
@@ -110,6 +118,7 @@ export function App({
           cameraYaw={cameraYaw}
           petStates={petStates}
           petVariants={petVariants}
+          eventMarkers={eventMarkers}
           onClose={() => {
             app.current?.setMapOpen(false);
             setMapOpen(false);
