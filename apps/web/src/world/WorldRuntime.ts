@@ -5,6 +5,7 @@ import { computeDayNightState } from './DayNightLighting';
 import { createCampusWalker } from './TeachingLot';
 import { validateCampusSnapshot, type WorldSnapshot } from './WorldSnapshot';
 import { firstPersonMovement, preventSidewaysSlide } from './FirstPersonMovement';
+import { resolveBuildingOcclusion, type BuildingOcclusionHit } from './CameraAvoidance';
 import {
   computePhotoFraming,
   PET_IDS,
@@ -610,29 +611,37 @@ export async function createWorld(
         } else {
           camera.position.copy(focus).add(offset);
           camera.lookAt(focus);
-        }
-        raycaster.set(focus, camera.position.clone().sub(focus).normalize());
-        raycaster.far = camera.position.distanceTo(focus);
-        for (const hit of raycaster.intersectObject(campus.group, true)) {
-          if (!(hit.object instanceof THREE.Mesh)) continue;
-          let parent: THREE.Object3D | null = hit.object;
-          while (parent && !parent.userData.building) parent = parent.parent;
-          if (!parent) continue;
-          parent.traverse((object) => {
-            if (!(object instanceof THREE.Mesh) || faded.has(object)) return;
-            faded.set(object, object.material);
-            const fade = (material: THREE.Material) => {
-              const clone = material.clone();
-              clone.transparent = true;
-              clone.opacity = 0.18;
-              clone.depthWrite = false;
-              clone.side = THREE.DoubleSide;
-              return clone;
-            };
-            object.material = Array.isArray(object.material)
-              ? object.material.map(fade)
-              : fade(object.material);
-          });
+          if (!overview) {
+            const desiredDistance = camera.position.distanceTo(focus);
+            raycaster.set(focus, camera.position.clone().sub(focus).normalize());
+            raycaster.far = desiredDistance;
+            const buildingHits: BuildingOcclusionHit[] = [];
+            for (const hit of raycaster.intersectObject(campus.group, true)) {
+              if (!(hit.object instanceof THREE.Mesh)) continue;
+              let parent: THREE.Object3D | null = hit.object;
+              while (parent && !parent.userData.building) parent = parent.parent;
+              if (!parent) continue;
+              buildingHits.push({ distance: hit.distance, mesh: hit.object, building: parent });
+            }
+            const resolved = resolveBuildingOcclusion(desiredDistance, buildingHits);
+            for (const building of resolved.occludingBuildings) {
+              building.traverse((object) => {
+                if (!(object instanceof THREE.Mesh) || faded.has(object)) return;
+                faded.set(object, object.material);
+                const fade = (material: THREE.Material) => {
+                  const clone = material.clone();
+                  clone.transparent = true;
+                  clone.opacity = 0.32;
+                  clone.depthWrite = false;
+                  clone.side = THREE.DoubleSide;
+                  return clone;
+                };
+                object.material = Array.isArray(object.material)
+                  ? object.material.map(fade)
+                  : fade(object.material);
+              });
+            }
+          }
         }
       }
       const near = 0.05;

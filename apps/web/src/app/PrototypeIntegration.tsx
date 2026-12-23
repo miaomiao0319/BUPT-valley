@@ -54,6 +54,19 @@ import {
 const time = (minute: number) =>
   `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
 
+function persistedFingerprint(s: Snapshot): string {
+  return JSON.stringify({
+    d: s.clock.day,
+    m: s.clock.minuteOfDay,
+    r: s.resources,
+    c: s.courses,
+    p: s.pets,
+    k: s.campus,
+    u: s.profile,
+    s: s.semester,
+  });
+}
+
 export function PrototypeIntegration({
   application,
   debug = false,
@@ -94,6 +107,11 @@ export function PrototypeIntegration({
   const [loading, setLoading] = useState(false);
   const [readError, setReadError] = useState<SaveView['errorCode']>();
   const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(false);
+  const stateVersionRef = useRef(0);
+  const suppressDirtyRef = useRef(false);
+  const lastObservedRef = useRef<string>('');
+  const autoSaveRef = useRef<() => Promise<void>>(async () => {});
   const [resultClosed, setResultClosed] = useState(false);
   const sleepTime = useRef({ day: 0, minuteOfDay: 0 });
   const [gameplay] = useState(() => {
@@ -271,6 +289,7 @@ export function PrototypeIntegration({
         saveErrorRef.current = null;
         setSaveError(null);
         setReadError(undefined);
+        dirtyRef.current = false;
         setDirty(false);
         setStatus('尚未保存');
         setConfirmReload(false);
@@ -352,6 +371,7 @@ export function PrototypeIntegration({
       setStatus('保存失败：场景未就绪');
       return false;
     }
+    const savingVersion = stateVersionRef.current;
     const request = pendingWrite.current ?? {
       saveId: slot.current.id,
       name: slot.current.name,
@@ -384,8 +404,17 @@ export function PrototypeIntegration({
     setSaveError(null);
     saveErrorRef.current = null;
     setRevision(result.data.revision);
-    setDirty(false);
-    setStatus('上次保存成功');
+    const savedAt = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    if (stateVersionRef.current === savingVersion) {
+      lastObservedRef.current = persistedFingerprint(gameplay.stateReader.getState());
+      dirtyRef.current = false;
+      setDirty(false);
+    } else {
+      dirtyRef.current = true;
+      setDirty(true);
+      saveQueued.current = true;
+    }
+    setStatus(`上次保存成功（${savedAt}）`);
     return true;
   }, [application, gameplay, repository]);
 
@@ -558,8 +587,10 @@ export function PrototypeIntegration({
         uncertainWrite.current = false;
         saveErrorRef.current = null;
         setSaveError(null);
+        lastObservedRef.current = persistedFingerprint(gameplay.stateReader.getState());
+        dirtyRef.current = false;
         setDirty(false);
-        setStatus('上次保存成功');
+        setStatus(`上次保存成功（${new Date().toLocaleTimeString('zh-CN', { hour12: false })}）`);
         if (challengePhase.current === 'checkpoint') startSavedChallenge();
         else if (challengePhase.current === 'reward') {
           setChallengeSave('saved');
@@ -886,7 +917,13 @@ export function PrototypeIntegration({
         setStatus('读取失败：位置无效');
         return false;
       }
-      const restored = gameplay.restoreSnapshot(prepared.data, true);
+      suppressDirtyRef.current = true;
+      let restored;
+      try {
+        restored = gameplay.restoreSnapshot(prepared.data, true);
+      } finally {
+        suppressDirtyRef.current = false;
+      }
       if (!restored.ok) {
         application.restoreWorldSnapshot(oldWorld);
         application.setMode('EXPLORING');
@@ -895,15 +932,18 @@ export function PrototypeIntegration({
         return false;
       }
       slot.current = { id, name: loaded.data.name };
-      const restoredProfile = gameplay.stateReader.getState().profile;
+      const restoredState = gameplay.stateReader.getState();
+      lastObservedRef.current = persistedFingerprint(restoredState);
+      const restoredProfile = restoredState.profile;
       application.setPlayerBaseModel?.(restoredProfile.baseModelId);
       const restoredOutfit = findOutfitStyle(restoredProfile.equippedOutfitId);
       application.setPlayerOutfit?.(restoredOutfit.color, restoredOutfit.trimColor);
       application.exitPhotoMode?.();
-      application.syncFollowingPet?.(gameplay.stateReader.getState().pets.following, {
+      application.syncFollowingPet?.(restoredState.pets.following, {
         reposition: true,
         resetHome: true,
       });
+      dirtyRef.current = false;
       setDirty(false);
       setReadError(undefined);
       setStarted(true);
@@ -1039,7 +1079,39 @@ export function PrototypeIntegration({
       };
     }
   }, [application, started, refresh]);
-  useEffect(() => gameplay.stateReader.subscribe(() => setDirty(true)), [gameplay]);
+  autoSaveRef.current = autoSave;
+  useEffect(() => {
+    lastObservedRef.current = persistedFingerprint(gameplay.stateReader.getState());
+    return gameplay.stateReader.subscribe(() => {
+      const nextFp = persistedFingerprint(gameplay.stateReader.getState());
+      const prevFp = lastObservedRef.current;
+      lastObservedRef.current = nextFp;
+      if (suppressDirtyRef.current) return;
+      if (prevFp && prevFp === nextFp) return;
+      stateVersionRef.current += 1;
+      dirtyRef.current = true;
+      setDirty(true);
+    });
+  }, [gameplay]);
+  useEffect(() => application.subscribeInteractionLocation(() => setNotice('')), [application]);
+  useEffect(() => {
+    if (!started) return;
+    const timer = window.setInterval(() => {
+      if (
+        !dirtyRef.current ||
+        busyRef.current ||
+        saveErrorRef.current ||
+        challengeRef.current ||
+        gameOpen ||
+        offer ||
+        application.getMode() !== 'EXPLORING'
+      ) {
+        return;
+      }
+      void autoSaveRef.current();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [application, gameOpen, offer, started]);
   useEffect(() => {
     if (!started || !location || mode !== 'EXPLORING' || application.isFocusPaused()) return;
     gameplay.commands.enterLocation({ locationId: location.businessLocationId });
@@ -1058,11 +1130,30 @@ export function PrototypeIntegration({
   }
   async function newGame(): Promise<'completed' | 'failed'> {
     if (busyRef.current) return 'failed';
-    if (!slot.current.id)
+    if (!debug) {
+      const fresh = createP1Gameplay();
+      if (fresh.ok) {
+        suppressDirtyRef.current = true;
+        try {
+          gameplay.restoreSnapshot(fresh.data.getSnapshot(), true);
+        } finally {
+          suppressDirtyRef.current = false;
+        }
+        const freshState = gameplay.stateReader.getState();
+        lastObservedRef.current = persistedFingerprint(freshState);
+        application.setPlayerBaseModel?.(freshState.profile.baseModelId);
+        const spec = findOutfitStyle(freshState.profile.equippedOutfitId);
+        application.setPlayerOutfit?.(spec.color, spec.trimColor);
+      }
+    }
+    if (!slot.current.id || (!debug && revisionRef.current !== null)) {
       slot.current = {
         id: crypto.randomUUID(),
         name: '沙河校区 · ' + new Date().toLocaleString('zh-CN'),
       };
+      revisionRef.current = null;
+      setRevision(null);
+    }
     if (saveErrorRef.current) await retryAutoSave();
     else await autoSave();
     if (revisionRef.current === null) {
@@ -1082,8 +1173,15 @@ export function PrototypeIntegration({
       timetable: setup.timetable,
     });
     if (!fresh.ok) return;
-    gameplay.restoreSnapshot(fresh.data.getSnapshot(), true);
-    const createdProfile = gameplay.stateReader.getState().profile;
+    suppressDirtyRef.current = true;
+    try {
+      gameplay.restoreSnapshot(fresh.data.getSnapshot(), true);
+    } finally {
+      suppressDirtyRef.current = false;
+    }
+    const createdState = gameplay.stateReader.getState();
+    lastObservedRef.current = persistedFingerprint(createdState);
+    const createdProfile = createdState.profile;
     application.setPlayerBaseModel?.(createdProfile.baseModelId);
     const spec = findOutfitStyle(createdProfile.equippedOutfitId);
     application.setPlayerOutfit?.(spec.color, spec.trimColor);
@@ -1307,6 +1405,8 @@ export function PrototypeIntegration({
     const message = okMessage ?? '操作成功';
     sound.play('reward');
     setNotice(message);
+    stateVersionRef.current += 1;
+    dirtyRef.current = true;
     setDirty(true);
     if (!busyRef.current && slot.current.id) void autoSave();
     return { ok: true, message };

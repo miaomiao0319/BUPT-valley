@@ -39,6 +39,9 @@ function createMockApplication(
 ) {
   const modeManager = new GameModeManager(initialMode);
   let gameplayClock: { advanceTime(ms: number): void } | null = null;
+  let currentLocation: InteractionLocation | null = initialLocation;
+  const locationListeners = new Set<() => void>();
+  const interactionListeners = new Set<(target: InteractionLocation) => void>();
   const setPlayerOutfit = vi.fn();
   const setPlayerBaseModel = vi.fn();
   const enterCanteen = vi.fn(() => true);
@@ -56,10 +59,21 @@ function createMockApplication(
     subscribeMode: (fn: () => void) => modeManager.subscribe(fn),
     isFocusPaused: () => false,
     subscribeFocusPause: () => () => {},
-    getInteractionLocation: () => initialLocation,
-    subscribeInteractionLocation: () => () => {},
-    onInteractionRequested: () => () => {},
-    requestInteraction: () => false,
+    getInteractionLocation: () => currentLocation,
+    subscribeInteractionLocation: (fn: () => void) => {
+      locationListeners.add(fn);
+      return () => locationListeners.delete(fn);
+    },
+    onInteractionRequested: (fn: (target: InteractionLocation) => void) => {
+      interactionListeners.add(fn);
+      return () => interactionListeners.delete(fn);
+    },
+    requestInteraction: () => {
+      if (!currentLocation) return false;
+      const target = currentLocation;
+      interactionListeners.forEach((fn) => fn(target));
+      return true;
+    },
     setMode: (next: GameMode) => modeManager.transition(next),
     getWorldSnapshot: () => ({
       sceneId: world.sceneId,
@@ -92,6 +106,10 @@ function createMockApplication(
     app,
     modeManager,
     getClock: () => gameplayClock,
+    setLocation: (next: InteractionLocation | null) => {
+      currentLocation = next;
+      locationListeners.forEach((fn) => fn());
+    },
     setPlayerOutfit,
     setPlayerBaseModel,
     enterCanteen,
@@ -508,5 +526,135 @@ describe('v1.0.0 integration (B createP1Gameplay + 4 courses + board/outfits + v
       expect(app.getMode()).toBe('MINIGAME');
     });
     expect(screen.getByText('课堂正式挑战')).toBeTruthy();
+  });
+
+  it('clears check-in success notice when moving from course building to dorm (V1-11)', async () => {
+    const dbBase = `v1-notice-clear-${crypto.randomUUID()}`;
+    const seeded = createP1Gameplay({ seed: 42 });
+    if (!seeded.ok) throw new Error(seeded.error.code);
+    const initSnap = seeded.data.getSnapshot();
+    const ordinaryRecord = initSnap.courses.records.find((r) => !r.selected)!;
+    const targetSession = initSnap.courses.timetable.sessions.find(
+      (s) => s.sessionId === ordinaryRecord.sessionId,
+    )!;
+    const windowInfo = attendanceInfo(initSnap, targetSession.sessionId)!;
+
+    let guard = 0;
+    while (guard < 5000) {
+      const s = seeded.data.getSnapshot();
+      if (s.clock.day === targetSession.day && s.clock.minuteOfDay >= windowInfo.start) break;
+      seeded.data.advanceTime(5_000);
+      guard += 1;
+    }
+    const readySnap = seeded.data.getSnapshot();
+
+    const seedRepo = createOwnerSaveRepository(null, () => null, dbBase);
+    await seedRepo.save({
+      saveId: 'notice-clear-slot',
+      name: '提示清理档',
+      expectedRevision: null,
+      data: {
+        schemaVersion: 1,
+        contentVersion: 'integration-playtest-1',
+        world: { sceneId: 'shahe-campus', position: [1, 0.73, 1], rotationY: 0 },
+        game: readySnap as unknown as Record<string, unknown>,
+      },
+    });
+    seedRepo.close();
+
+    const courseLocation: InteractionLocation = {
+      id: targetSession.locationId,
+      name: targetSession.locationId === 'activity' ? '学生活动中心' : '教学实验综合楼',
+      businessLocationId: targetSession.locationId,
+      action: 'checkIn',
+    };
+    const dormLocation: InteractionLocation = {
+      id: 'yannan-s4',
+      name: '雁南园 S4',
+      businessLocationId: 'dorm',
+      action: 'rest',
+    };
+    const { app, setLocation } = createMockApplication(courseLocation, 'MENU');
+    render(
+      <PrototypeIntegration application={app} accountServices={createGuestServices(dbBase)} />,
+    );
+
+    await waitFor(() => {
+      expect((screen.getByRole('button', { name: '继续游戏' }) as HTMLButtonElement).disabled).toBe(
+        false,
+      );
+    });
+    fireEvent.click(screen.getByRole('button', { name: '继续游戏' }));
+    await waitFor(() => {
+      expect(app.getMode()).toBe('EXPLORING');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /课程签到/ }));
+    await waitFor(() => {
+      expect(screen.getByText(/签到成功，知识/)).toBeTruthy();
+    });
+
+    setLocation(dormLocation);
+    await waitFor(() => {
+      expect(screen.getByText('雁南园 S4')).toBeTruthy();
+    });
+    expect(screen.queryByText(/签到成功/)).toBeNull();
+  });
+
+  it('keeps clean save state right after load and clears dirty after manual save (V1-10)', async () => {
+    const dbBase = `v1-save-dirty-${crypto.randomUUID()}`;
+    const seeded = createP1Gameplay({ seed: 7 });
+    if (!seeded.ok) throw new Error(seeded.error.code);
+    const seedRepo = createOwnerSaveRepository(null, () => null, dbBase);
+    await seedRepo.save({
+      saveId: 'save-dirty-slot',
+      name: '保存状态回归档',
+      expectedRevision: null,
+      data: {
+        schemaVersion: 1,
+        contentVersion: 'integration-playtest-1',
+        world: { sceneId: 'shahe-campus', position: [1, 0.73, 1], rotationY: 0 },
+        game: seeded.data.getSnapshot() as unknown as Record<string, unknown>,
+      },
+    });
+    seedRepo.close();
+
+    const { app, getClock } = createMockApplication(
+      { id: 'yannan-s4', name: '雁南园 S4', businessLocationId: 'dorm', action: 'rest' },
+      'MENU',
+    );
+    render(
+      <PrototypeIntegration application={app} accountServices={createGuestServices(dbBase)} />,
+    );
+
+    await waitFor(() => {
+      expect((screen.getByRole('button', { name: '继续游戏' }) as HTMLButtonElement).disabled).toBe(
+        false,
+      );
+    });
+    fireEvent.click(screen.getByRole('button', { name: '继续游戏' }));
+    await waitFor(() => {
+      expect(app.getMode()).toBe('EXPLORING');
+    });
+    expect(screen.queryByText(/有未保存进度/)).toBeNull();
+
+    // Sub-minute fractional tick should not falsely mark dirty
+    getClock()?.advanceTime(200);
+    await waitFor(() => {
+      expect(screen.queryByText(/有未保存进度/)).toBeNull();
+    });
+
+    // Whole-minute progression marks dirty, then manual save clears dirty cleanly
+    getClock()?.advanceTime(2_000);
+    await waitFor(() => {
+      expect(screen.getByText(/有未保存进度/)).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存游戏' }));
+    fireEvent.click(screen.getByRole('button', { name: '手动保存' }));
+    await waitFor(() => {
+      expect(screen.queryByText(/有未保存进度/)).toBeNull();
+    });
   });
 });
