@@ -2262,6 +2262,16 @@ export function PrototypeIntegration({
               睡觉
             </button>
           )}
+          {(() => {
+            const locationEvent = eventBoard(snapshot).find(
+              (item) => !item.global && item.locationId === location.businessLocationId,
+            );
+            return locationEvent ? (
+              <button type="button" onClick={() => setEventPopupId(locationEvent.id)}>
+                查看校园事件
+              </button>
+            ) : null;
+          })()}
         </div>
       )}
       {mode === 'EXPLORING' && !gameOpen && !offer && !lessonChoice && (

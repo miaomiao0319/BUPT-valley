@@ -27,7 +27,7 @@ export const P1_RULES = deepFreeze({
   wordSeconds: 45,
   noticeMinutes: 10,
 });
-export function campusTimetable() {
+export function campusTimetable(): import('./index.js').Timetable {
   const table = defaultTimetable();
   table.names.push(
     { courseId: 'computer', name: '计算机基础' },
@@ -40,7 +40,7 @@ export function campusTimetable() {
       s.locationId = 'teaching';
     }
   }
-  return table;
+  return table as import('./index.js').Timetable;
 }
 export type Campus = {
   randomCalls: boolean;
@@ -131,21 +131,57 @@ export function eventPlan(s: Snapshot) {
     stream = draw.next;
     const pair = draw.value.slice(0, 2);
     previous = pair.map((t) => t.key);
-    for (const t of pair)
+    for (const [index, t] of pair.entries()) {
+      const modern = s.modelVersion === 4 && !s.legacyTerm;
+      const global = modern && index === 0;
+      const startsAt = modern
+        ? (global ? 540 : 780) +
+          nextInt(
+            createRandomState(
+              deriveRandomSeed(
+                s.random.seed,
+                'slot:' + s.semester.semesterNumber + ':' + day + ':' + index,
+              ),
+            ),
+            0,
+            91,
+          ).value
+        : 0;
       plan.push({
         ...t,
         day,
         id: s.semester.semesterId + ':' + day + ':' + t.key,
-        locationId: locations[t.place],
+        global,
+        startsAt,
+        expiresAt: 1440,
+        locationId: global ? 'global' : locations[t.place],
+        ...(global ? { title: day % 2 ? '参与校园线上问卷' : '参与校园知识投票' } : {}),
       });
+    }
   }
   return plan;
 }
 export function eventBoard(s: Snapshot) {
   if (!s.campus || s.semester.status !== 'active') return [];
   return eventPlan(s).filter(
-    (e) => e.day === s.clock.day && !s.campus!.decisions.some((d) => d.id === e.id),
+    (e) =>
+      e.day === s.clock.day &&
+      e.startsAt <= s.clock.minuteOfDay &&
+      !s.campus!.decisions.some((d) => d.id === e.id),
   );
+}
+export function eventMarkers(s: Snapshot) {
+  return eventBoard(s)
+    .filter((e) => !e.global)
+    .map(({ id, locationId, day, startsAt, expiresAt }) => ({
+      id,
+      locationId,
+      day,
+      startsAt,
+      expiresAt,
+      active: true,
+      remainingMinutes: expiresAt - s.clock.minuteOfDay,
+    }));
 }
 export const outfits = deepFreeze([
   { id: 'default', name: '校园常服', cost: 0 },
@@ -249,7 +285,8 @@ export function campusCommands(active: () => Result<State>, publish: (s: State) 
         const event = eventBoard(s).find((e) => e.id === id);
         if (!event) return fail('EVENT_CLOSED');
         if (choice === 'join') {
-          if (context?.locationId !== event.locationId) return fail('WRONG_LOCATION');
+          if (!event.global && context?.locationId !== event.locationId)
+            return fail('WRONG_LOCATION');
           const result = pay(s, event.coins, event.exp);
           if (!result.ok) return result;
         }
@@ -309,7 +346,13 @@ export function validCampus(s: State) {
       !isObject(d) ||
       Object.keys(d).length !== 2 ||
       typeof d.id !== 'string' ||
-      !plan.some((e) => e.id === d.id && e.day <= s.clock.day) ||
+      !plan.some(
+        (e) =>
+          e.id === d.id &&
+          (e.day < s.clock.day ||
+            (e.day === s.clock.day &&
+              (s.semester.status === 'completed' || e.startsAt <= s.clock.minuteOfDay))),
+      ) ||
       seen.has(d.id) ||
       (d.choice !== 'join' && d.choice !== 'ignore')
     )

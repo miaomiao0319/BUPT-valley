@@ -602,7 +602,7 @@ describe('v1.0.0 integration (B createP1Gameplay + 4 courses + board/outfits + v
       expect(app.getMode()).toBe('EXPLORING');
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /课程签到/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /课程签到/ }));
     await waitFor(() => {
       expect(screen.getByText(/签到成功，知识/)).toBeTruthy();
     });
@@ -836,5 +836,50 @@ describe('v1.0.0 integration (B createP1Gameplay + 4 courses + board/outfits + v
       />,
     );
     expect(screen.getByLabelText(/校园事件标记/)).toBeTruthy();
+  });
+
+  it('allows re-triggering a random event via notice board and location button after clicking 稍后再看', async () => {
+    const dbBase = `v1-event-retrigger-${crypto.randomUUID()}`;
+    const { app, getClock, setLocation, setEventMarkers } = createMockApplication(
+      null,
+      'EXPLORING',
+    );
+    render(
+      <PrototypeIntegration
+        application={app}
+        debug
+        accountServices={createGuestServices(dbBase)}
+      />,
+    );
+
+    // Advance past 14:30 so both global and location events are active
+    getClock()?.advanceTime(400 * 1000);
+    const popup = await screen.findByRole('dialog', { name: '校园随机事件' });
+    expect(popup).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '稍后再看' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '校园随机事件' })).toBeNull();
+    });
+
+    // Global event remains triggerable via 公告板
+    fireEvent.click(screen.getByRole('button', { name: '公告板' }));
+    expect(await screen.findByRole('dialog', { name: '校园公告板' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: '参与事件' }).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(app.getMode()).toBe('EXPLORING'));
+
+    // Location event can also be re-opened directly from the location interaction bar
+    const latestMarkers = setEventMarkers.mock.calls.at(-1)?.[0] as
+      { id: string; locationId: string }[] | undefined;
+    expect(latestMarkers && latestMarkers.length > 0).toBe(true);
+    const locId = latestMarkers![0]!.locationId;
+    setLocation({
+      id: locId,
+      name: '事件地点',
+      businessLocationId: locId,
+      action: locId === 'flavor' ? 'meal' : locId === 'north-dorm-a' ? 'rest' : 'checkIn',
+    });
+    fireEvent.click(await screen.findByRole('button', { name: '查看校园事件' }));
+    expect(await screen.findByRole('dialog', { name: '校园随机事件' })).toBeTruthy();
   });
 });

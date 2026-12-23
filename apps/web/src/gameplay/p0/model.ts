@@ -8,7 +8,8 @@ export type DeepReadonly<T> = T extends object
   : T;
 
 export type GameId = '2048' | 'runner' | 'snake' | 'word-whack';
-export type CourseId = 'math' | 'pe' | 'computer' | 'english';
+export type FeaturedId = 'math' | 'pe' | 'computer' | 'english';
+export type CourseId = FeaturedId | 'physics' | 'politics' | 'chinese' | 'art';
 export type CourseSession = {
   sessionId: string;
   courseId: CourseId;
@@ -76,6 +77,8 @@ export type SessionRecord = {
   attendance: 'pending' | 'attended' | 'absent' | 'excused';
   challengeStatus: ChallengeStatus;
   selected: boolean;
+  lesson?: 'pending' | 'study' | 'leave';
+  studyKnowledge?: number;
   checkInKnowledge: number;
   challenge: ChallengeConfig | null;
   result: MiniGameResult | null;
@@ -110,7 +113,8 @@ export type SemesterResult = {
   jobs: number;
 };
 export type State = {
-  modelVersion: 2 | 3;
+  modelVersion: 2 | 3 | 4;
+  legacyTerm?: boolean;
   campus?: import('./campus.js').Campus;
   profile: {
     playerId: string;
@@ -151,6 +155,7 @@ export const fail = (code: string): Result<never> => ({ ok: false, error: { code
 /** Only App supplies trusted current world context, not a UI-provided location. */
 export type InteractionContext = { locationId: string };
 export type GameplayEvent =
+  | { type: 'campus.activated' | 'campus.expired'; id: string; day: number }
   | { type: 'pet.followChanged'; petId: PetId; following: boolean }
   | { type: 'game.dayEnded' | 'game.dayStarted'; semesterId: string; day: number }
   | { type: 'course.offered'; courseSessionId: string }
@@ -165,8 +170,11 @@ export type NewGameConfig = {
   timetable?: Timetable;
   seed?: number;
 };
-export const gameIdFor = (id: CourseId): GameId =>
-  (({ math: '2048', pe: 'runner', computer: 'snake', english: 'word-whack' }) as const)[id];
+export const gameIdFor = (id: CourseId): GameId => {
+  if (id !== 'math' && id !== 'pe' && id !== 'computer' && id !== 'english')
+    throw new RangeError('No game for ordinary course');
+  return ({ math: '2048', pe: 'runner', computer: 'snake', english: 'word-whack' } as const)[id];
+};
 
 export function deepFreeze<T>(value: T): DeepReadonly<T> {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
