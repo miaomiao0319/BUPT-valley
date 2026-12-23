@@ -62,6 +62,18 @@ import {
 } from '../ui/CampusOverlays';
 const time = (minute: number) =>
   `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+export const AUTO_SAVE_INTERVAL_MS = 30_000;
+const savedAtText = (value: number) =>
+  new Date(value).toLocaleTimeString('zh-CN', { hour12: false });
+function sameCheckpointData(saved: unknown, world: unknown, game: Snapshot): boolean {
+  const data = saved as { world?: unknown; game?: unknown };
+  return (
+    world !== null &&
+    world !== undefined &&
+    JSON.stringify(data.world) === JSON.stringify(world) &&
+    JSON.stringify(data.game) === JSON.stringify(game)
+  );
+}
 
 function persistedFingerprint(s: Snapshot): string {
   return JSON.stringify({
@@ -116,8 +128,13 @@ export function PrototypeIntegration({
   const [saves, setSaves] = useState<SaveSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [readError, setReadError] = useState<SaveView['errorCode']>();
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirtyState] = useState(false);
   const dirtyRef = useRef(false);
+  const setDirty = useCallback((next: boolean) => {
+    dirtyRef.current = next;
+    setDirtyState(next);
+  }, []);
+  const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const stateVersionRef = useRef(0);
   const suppressDirtyRef = useRef(false);
   const lastObservedRef = useRef<string>('');
@@ -316,6 +333,7 @@ export function PrototypeIntegration({
         setReadError(undefined);
         dirtyRef.current = false;
         setDirty(false);
+        setLastSavedAt(null);
         setStatus('尚未保存');
         setConfirmReload(false);
         setDeferSaveRecovery(false);
@@ -327,7 +345,7 @@ export function PrototypeIntegration({
         }
       }
     },
-    [application, debug, services.databaseBase],
+    [application, debug, services.databaseBase, setDirty],
   );
 
   useEffect(() => {
@@ -461,25 +479,28 @@ export function PrototypeIntegration({
       );
       return false;
     }
+    const savedAt = Date.parse(result.data.updatedAt);
+    const stillCurrent = sameCheckpointData(
+      request.data,
+      application.getWorldSnapshot(),
+      gameplay.getSnapshot(),
+    );
     revisionRef.current = result.data.revision;
     pendingWrite.current = null;
     uncertainWrite.current = false;
     setSaveError(null);
     saveErrorRef.current = null;
     setRevision(result.data.revision);
-    const savedAt = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    setLastSavedAt(Number.isNaN(savedAt) ? Date.now() : savedAt);
     if (stateVersionRef.current === savingVersion) {
       lastObservedRef.current = persistedFingerprint(gameplay.stateReader.getState());
-      dirtyRef.current = false;
       setDirty(false);
     } else {
-      dirtyRef.current = true;
       setDirty(true);
-      saveQueued.current = true;
     }
-    setStatus(`上次保存成功（${savedAt}）`);
+    setStatus(stillCurrent ? '上次保存成功' : '上次保存成功（有新进度待保存）');
     return true;
-  }, [application, gameplay, repository]);
+  }, [application, gameplay, repository, setDirty]);
 
   const dailyPending = useRef(false);
   function scheduleDaySave() {
@@ -644,16 +665,22 @@ export function PrototypeIntegration({
         latest.data.revision === (pending.expectedRevision ?? 0) + 1 &&
         JSON.stringify(latest.data.data) === JSON.stringify(pending.data)
       ) {
+        const stillCurrent = sameCheckpointData(
+          pending.data,
+          application.getWorldSnapshot(),
+          gameplay.getSnapshot(),
+        );
+        const savedAt = Date.parse(latest.data.updatedAt);
         revisionRef.current = latest.data.revision;
         setRevision(latest.data.revision);
         pendingWrite.current = null;
         uncertainWrite.current = false;
         saveErrorRef.current = null;
         setSaveError(null);
+        setLastSavedAt(Number.isNaN(savedAt) ? Date.now() : savedAt);
         lastObservedRef.current = persistedFingerprint(gameplay.stateReader.getState());
-        dirtyRef.current = false;
-        setDirty(false);
-        setStatus(`上次保存成功（${new Date().toLocaleTimeString('zh-CN', { hour12: false })}）`);
+        setDirty(!stillCurrent);
+        setStatus(stillCurrent ? '上次保存成功' : '上次保存成功（有新进度待保存）');
         if (challengePhase.current === 'checkpoint') startSavedChallenge();
         else if (challengePhase.current === 'reward') {
           setChallengeSave('saved');
@@ -665,6 +692,14 @@ export function PrototypeIntegration({
         (!latest.ok && latest.error.code === 'SAVE_NOT_FOUND' && pending.expectedRevision === null)
       ) {
         uncertainWrite.current = false;
+        if (
+          challengePhase.current !== 'checkpoint' &&
+          !sameCheckpointData(pending.data, application.getWorldSnapshot(), gameplay.getSnapshot())
+        ) {
+          // The old pending write was not committed; never let its stale snapshot
+          // overwrite progress that happened while recovery was blocked.
+          pendingWrite.current = null;
+        }
         busyRef.current = false;
         setBusy(false);
         if (challengePhase.current === 'checkpoint') await launchCheckpoint();
@@ -1117,6 +1152,8 @@ export function PrototypeIntegration({
         reposition: true,
         resetHome: true,
       });
+      const loadedSavedAt = Date.parse(loaded.data.updatedAt);
+      setLastSavedAt(Number.isNaN(loadedSavedAt) ? Date.now() : loadedSavedAt);
       dirtyRef.current = false;
       setDirty(false);
       setReadError(undefined);
@@ -1280,10 +1317,9 @@ export function PrototypeIntegration({
       if (suppressDirtyRef.current) return;
       if (prevFp && prevFp === nextFp) return;
       stateVersionRef.current += 1;
-      dirtyRef.current = true;
       setDirty(true);
     });
-  }, [gameplay]);
+  }, [gameplay, setDirty]);
   useEffect(() => application.subscribeInteractionLocation(() => setNotice('')), [application]);
   useEffect(() => {
     if (!started) return;
@@ -1300,7 +1336,7 @@ export function PrototypeIntegration({
         return;
       }
       void autoSaveRef.current();
-    }, 30_000);
+    }, AUTO_SAVE_INTERVAL_MS);
     return () => window.clearInterval(timer);
   }, [application, gameOpen, offer, started]);
   useEffect(() => {
@@ -1351,7 +1387,10 @@ export function PrototypeIntegration({
       setRevision(null);
     }
     if (saveErrorRef.current) await retryAutoSave();
-    else await autoSave();
+    else {
+      setLastSavedAt(null);
+      await autoSave();
+    }
     if (revisionRef.current === null) {
       await refresh();
       return 'failed';
@@ -1392,6 +1431,7 @@ export function PrototypeIntegration({
     };
     revisionRef.current = null;
     setRevision(null);
+    setLastSavedAt(null);
     await autoSave();
     if (revisionRef.current === null) {
       await refresh();
@@ -1641,7 +1681,7 @@ export function PrototypeIntegration({
     ...snapshot.resources,
     coins: currentCoins,
     experience: currentExp,
-    saveStatus: status,
+    saveStatus: lastSavedAt ? `${status} · 最近保存 ${savedAtText(lastSavedAt)}` : status,
     courses,
     nextCourse: next ? `${next.name} ${next.time}` : '今天暂无',
     progress: snapshot.courses.progress.map((item) => ({
@@ -1715,6 +1755,7 @@ export function PrototypeIntegration({
   const view: SaveView = {
     saves,
     dirty: dirty || !!saveError,
+    lastSavedAt,
     challengeActive: !!challenge,
     status: loading
       ? 'loading'

@@ -42,6 +42,7 @@ export interface SaveSummary {
 export interface SaveView {
   status: SaveStatus;
   dirty: boolean;
+  lastSavedAt?: number | null;
   challengeActive: boolean;
   saves: readonly SaveSummary[];
   errorCode?: SaveErrorCode;
@@ -219,12 +220,18 @@ const statusText: Record<SaveStatus, string> = {
   verifying: '正在核实保存结果',
 };
 
-export function SaveIndicator({ status, dirty }: Pick<SaveView, 'status' | 'dirty'>) {
+export function SaveIndicator({
+  status,
+  dirty,
+  lastSavedAt,
+}: Pick<SaveView, 'status' | 'dirty' | 'lastSavedAt'>) {
   if (status === 'idle' && !dirty) return null;
   return (
     <p role="status">
       {status !== 'idle' && statusText[status]}
       {dirty && (status === 'idle' ? '有未保存进度' : ' · 有未保存进度')}
+      {lastSavedAt != null &&
+        ` · 最近保存 ${new Date(lastSavedAt).toLocaleTimeString('zh-CN', { hour12: false })}`}
     </p>
   );
 }
@@ -479,7 +486,11 @@ export function SavePanel({
       {request.phase === 'completed' && !busy ? (
         <p role="status">已核实操作完成{view.dirty && ' · 有未保存进度'}</p>
       ) : (
-        <SaveIndicator status={verifying ? 'verifying' : view.status} dirty={view.dirty} />
+        <SaveIndicator
+          status={verifying ? 'verifying' : view.status}
+          dirty={view.dirty}
+          lastSavedAt={view.lastSavedAt}
+        />
       )}
       {request.phase === 'failed' && !busy && <p role="alert">操作未提交，请重试。</p>}
       {view.errorCode && <p role="alert">{saveErrorText[view.errorCode]}</p>}
