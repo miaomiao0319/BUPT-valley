@@ -53,6 +53,18 @@ import {
 } from '../ui/CampusOverlays';
 const time = (minute: number) =>
   `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+export const AUTO_SAVE_INTERVAL_MS = 30_000;
+const savedAtText = (value: number) =>
+  new Date(value).toLocaleTimeString('zh-CN', { hour12: false });
+function sameCheckpointData(saved: unknown, world: unknown, game: Snapshot): boolean {
+  const data = saved as { world?: unknown; game?: unknown };
+  return (
+    world !== null &&
+    world !== undefined &&
+    JSON.stringify(data.world) === JSON.stringify(world) &&
+    JSON.stringify(data.game) === JSON.stringify(game)
+  );
+}
 
 export function PrototypeIntegration({
   application,
@@ -93,7 +105,13 @@ export function PrototypeIntegration({
   const [saves, setSaves] = useState<SaveSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [readError, setReadError] = useState<SaveView['errorCode']>();
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirtyState] = useState(false);
+  const dirtyRef = useRef(false);
+  const setDirty = useCallback((next: boolean) => {
+    dirtyRef.current = next;
+    setDirtyState(next);
+  }, []);
+  const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const [resultClosed, setResultClosed] = useState(false);
   const sleepTime = useRef({ day: 0, minuteOfDay: 0 });
   const [gameplay] = useState(() => {
@@ -119,6 +137,7 @@ export function PrototypeIntegration({
   const pendingWrite = useRef<Parameters<typeof repository.save>[0] | null>(null);
   const uncertainWrite = useRef(false);
   const saveQueued = useRef(false);
+  const autoSaveRef = useRef<() => Promise<void>>(async () => {});
   const [status, setStatus] = useState('尚未保存');
   const [saveError, setSaveError] = useState<string | null>(null);
   const saveErrorRef = useRef<string | null>(null);
@@ -272,6 +291,7 @@ export function PrototypeIntegration({
         setSaveError(null);
         setReadError(undefined);
         setDirty(false);
+        setLastSavedAt(null);
         setStatus('尚未保存');
         setConfirmReload(false);
         setDeferSaveRecovery(false);
@@ -283,7 +303,7 @@ export function PrototypeIntegration({
         }
       }
     },
-    [application, debug, services.databaseBase],
+    [application, debug, services.databaseBase, setDirty],
   );
 
   useEffect(() => {
@@ -378,16 +398,23 @@ export function PrototypeIntegration({
       );
       return false;
     }
+    const savedAt = Date.parse(result.data.updatedAt);
+    const stillCurrent = sameCheckpointData(
+      request.data,
+      application.getWorldSnapshot(),
+      gameplay.getSnapshot(),
+    );
     revisionRef.current = result.data.revision;
     pendingWrite.current = null;
     uncertainWrite.current = false;
     setSaveError(null);
     saveErrorRef.current = null;
     setRevision(result.data.revision);
-    setDirty(false);
-    setStatus('上次保存成功');
+    setLastSavedAt(Number.isNaN(savedAt) ? Date.now() : savedAt);
+    setDirty(!stillCurrent);
+    setStatus(stillCurrent ? '上次保存成功' : '上次保存成功（有新进度待保存）');
     return true;
-  }, [application, gameplay, repository]);
+  }, [application, gameplay, repository, setDirty]);
 
   const dailyPending = useRef(false);
   function scheduleDaySave() {
@@ -444,6 +471,18 @@ export function PrototypeIntegration({
         });
     }
   }
+
+  autoSaveRef.current = autoSave;
+
+  useEffect(() => {
+    if (!started) return;
+    const timer = window.setInterval(() => {
+      if (!dirtyRef.current || busyRef.current || saveErrorRef.current || challengeRef.current)
+        return;
+      void autoSaveRef.current();
+    }, AUTO_SAVE_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [started]);
 
   async function retryAutoSave() {
     if (busyRef.current || !navigator.locks) return;
@@ -552,14 +591,21 @@ export function PrototypeIntegration({
         latest.data.revision === (pending.expectedRevision ?? 0) + 1 &&
         JSON.stringify(latest.data.data) === JSON.stringify(pending.data)
       ) {
+        const stillCurrent = sameCheckpointData(
+          pending.data,
+          application.getWorldSnapshot(),
+          gameplay.getSnapshot(),
+        );
+        const savedAt = Date.parse(latest.data.updatedAt);
         revisionRef.current = latest.data.revision;
         setRevision(latest.data.revision);
         pendingWrite.current = null;
         uncertainWrite.current = false;
         saveErrorRef.current = null;
         setSaveError(null);
-        setDirty(false);
-        setStatus('上次保存成功');
+        setLastSavedAt(Number.isNaN(savedAt) ? Date.now() : savedAt);
+        setDirty(!stillCurrent);
+        setStatus(stillCurrent ? '上次保存成功' : '上次保存成功（有新进度待保存）');
         if (challengePhase.current === 'checkpoint') startSavedChallenge();
         else if (challengePhase.current === 'reward') {
           setChallengeSave('saved');
@@ -571,6 +617,14 @@ export function PrototypeIntegration({
         (!latest.ok && latest.error.code === 'SAVE_NOT_FOUND' && pending.expectedRevision === null)
       ) {
         uncertainWrite.current = false;
+        if (
+          challengePhase.current !== 'checkpoint' &&
+          !sameCheckpointData(pending.data, application.getWorldSnapshot(), gameplay.getSnapshot())
+        ) {
+          // The old pending write was not committed; never let its stale snapshot
+          // overwrite progress that happened while recovery was blocked.
+          pendingWrite.current = null;
+        }
         busyRef.current = false;
         setBusy(false);
         if (challengePhase.current === 'checkpoint') await launchCheckpoint();
@@ -904,6 +958,8 @@ export function PrototypeIntegration({
         reposition: true,
         resetHome: true,
       });
+      const loadedSavedAt = Date.parse(loaded.data.updatedAt);
+      setLastSavedAt(Number.isNaN(loadedSavedAt) ? Date.now() : loadedSavedAt);
       setDirty(false);
       setReadError(undefined);
       setStarted(true);
@@ -1039,7 +1095,7 @@ export function PrototypeIntegration({
       };
     }
   }, [application, started, refresh]);
-  useEffect(() => gameplay.stateReader.subscribe(() => setDirty(true)), [gameplay]);
+  useEffect(() => gameplay.stateReader.subscribe(() => setDirty(true)), [gameplay, setDirty]);
   useEffect(() => {
     if (!started || !location || mode !== 'EXPLORING' || application.isFocusPaused()) return;
     gameplay.commands.enterLocation({ locationId: location.businessLocationId });
@@ -1064,7 +1120,10 @@ export function PrototypeIntegration({
         name: '沙河校区 · ' + new Date().toLocaleString('zh-CN'),
       };
     if (saveErrorRef.current) await retryAutoSave();
-    else await autoSave();
+    else {
+      setLastSavedAt(null);
+      await autoSave();
+    }
     if (revisionRef.current === null) {
       await refresh();
       return 'failed';
@@ -1093,6 +1152,7 @@ export function PrototypeIntegration({
     };
     revisionRef.current = null;
     setRevision(null);
+    setLastSavedAt(null);
     await autoSave();
     if (revisionRef.current === null) {
       await refresh();
@@ -1326,7 +1386,7 @@ export function PrototypeIntegration({
     ...snapshot.resources,
     coins: currentCoins,
     experience: currentExp,
-    saveStatus: status,
+    saveStatus: lastSavedAt ? `${status} · 最近保存 ${savedAtText(lastSavedAt)}` : status,
     courses,
     nextCourse: next ? `${next.name} ${next.time}` : '今天暂无',
     progress: snapshot.courses.progress.map((item) => ({
@@ -1400,6 +1460,7 @@ export function PrototypeIntegration({
   const view: SaveView = {
     saves,
     dirty: dirty || !!saveError,
+    lastSavedAt,
     challengeActive: !!challenge,
     status: loading
       ? 'loading'

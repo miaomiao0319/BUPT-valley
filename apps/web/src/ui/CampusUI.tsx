@@ -54,7 +54,7 @@ export function CampusUI({
   features,
 }: {
   data: CampusData;
-  saveFeedback?: Pick<SaveView, 'status' | 'dirty'>;
+  saveFeedback?: Pick<SaveView, 'status' | 'dirty' | 'lastSavedAt'>;
   onPanelChange: (open: boolean) => void;
   onAction: (action: 'tasks' | 'menu') => void;
   features?: {
