@@ -233,3 +233,11 @@ af88531 独立副本叠加 C 的导入修复。JSON 导入要求同步校验明�
 - 发布前清理：移除未使用的 `/prototype/validate` 原型路由及对应测试；更新 `localSaveRepository.ts` 候选注释；HTTPS Nginx 配置增加 HSTS、X-Frame-Options、Permissions-Policy；`deploy/README.md` 增加正式上线检查清单。
 - 验证结果：根 `npm test` Web 234/234、Server 16/16；Web/server TypeScript、全仓 ESLint、变更文件 Prettier 和 Web build 均通过（构建仍有既有大包告警）。
 - 维护边界：未 commit/push；公网域名/TLS、日志监控、备份自动化和浏览器 E2E 仍待实际部署环境验收。P2 仍为 Backlog，未批准开工。
+
+## 2026-12-23 B v4 PR 复核与 C 侧兼容验证
+
+- 复核 `origin/feat/B-v1-playtest`（`d76e310`）：位于 `main` 之上单提交，`main..B` 仅该提交，`B..main` 为空，与 `main` 无冲突；业务 `modelVersion=4`、`legacyTerm` 必填布尔、八课与旧入口 `V4_REQUIRED` 行为符合 `PLAYTEST.md`。外层 `schemaVersion: 1`、`contentVersion: integration-playtest-1`、`shahe-campus` 未改，`cloudValidation.ts` 通过真实 `validateSnapshot` 自动接受 v4。
+- C 侧新增 `apps/web/src/infrastructure/saveV4Compatibility.test.ts`：真实 v1/v2/v3/v4 本地往返、旧档经 `createV1Gameplay().restoreSnapshot` 迁移为 `modelVersion: 4, legacyTerm: true` 并写回、旧 P0/P1 入口以 `V4_REQUIRED` 拒绝 v4；v4 课堂 `lesson`/`studyKnowledge` 经本地保存与 JSON 导入导出保留，畸形 `legacyTerm` 导入拒绝；v4 云端上传、冲突与 `use-cloud` 解决。
+- 更新 `apps/server/app.node-test.ts` 云校验用例：接受 v1/v2/v3/v4，拒绝缺失/非布尔 `legacyTerm` 与损坏 `campus`，真实 HTTP 先存 v3 再写回 v4 并验证冲突及最新数据。
+- 仅在 `C-wyf` 本地合并 B 分支验证：B 独立 `term.node-test.mjs` 24/24；合并后 Web 263/263、Server 16/16；Web/server TypeScript、全仓 ESLint、全量 Prettier、Web build 通过（构建仍有既有大包告警）。B PR 可合并；A 仍需把 App 入口切到 `createV1Gameplay` 并完成真实浏览器七天试玩。
+

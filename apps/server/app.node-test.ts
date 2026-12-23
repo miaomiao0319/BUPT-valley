@@ -419,23 +419,29 @@ test('cloud roundtrip preserves the optional App write identifier and rejects in
   assert.deepEqual((await app.inject({ url, headers })).json().data.data, next);
 });
 
-test('V1 cloud validation accepts v1/v2/v3, rejects invalid v3 and round-trips v3 over HTTP', async (t) => {
+test('V1 cloud validation accepts v1/v2/v3/v4, rejects malformed saves and round-trips v3/v4 over HTTP', async (t) => {
   const { openDatabase } = await import('./database.ts');
   const { registerAuthRoutes } = await import('./authRoutes.ts');
   const { createPlaytestCloudValidator, loadGameplayValidation } =
     await import('./cloudValidation.ts');
   const { randomUUID } = await import('node:crypto');
-  const { createGameplay, createP1Gameplay, validateSnapshot } = await loadGameplayValidation();
+  const { createGameplay, createP1Gameplay, createV1Gameplay, validateSnapshot } =
+    await loadGameplayValidation();
   const validate = await createPlaytestCloudValidator();
   const p0 = createGameplay({ seed: 123 });
   const p1 = createP1Gameplay({ seed: 321 });
-  if (!p0.ok || !p1.ok) throw new Error('game fixture');
+  const v1Result = createV1Gameplay({ seed: 456 });
+  if (!p0.ok || !p1.ok || !v1Result.ok) throw new Error('game fixture');
   const v2 = p0.data.getSnapshot();
   const v1 = { ...v2, modelVersion: 1, pets: { catAffinity: v2.pets.catAffinity } };
   const v3 = p1.data.getSnapshot();
+  const v4 = v1Result.data.getSnapshot();
+  assert.equal(v4.modelVersion, 4);
+  assert.equal(v4.legacyTerm, false);
   assert.equal(validateSnapshot(v1).ok, true);
   assert.equal(validateSnapshot(v2).ok, true);
   assert.equal(validateSnapshot(v3).ok, true);
+  assert.equal(validateSnapshot(v4).ok, true);
   const world = { sceneId: 'shahe-campus', position: [1, 0.73, 1], rotationY: 0 };
   const snapshot = (game: unknown) => ({
     schemaVersion: 1,
@@ -444,9 +450,10 @@ test('V1 cloud validation accepts v1/v2/v3, rejects invalid v3 and round-trips v
     world,
     game,
   });
-  for (const game of [v1, v2, v3]) assert.equal(validate(snapshot(game)), true);
+  for (const game of [v1, v2, v3, v4]) assert.equal(validate(snapshot(game)), true);
   assert.equal(validate(snapshot({ ...v3, campus: null })), false);
   assert.equal(validate(snapshot({ ...v3, modelVersion: 4 })), false);
+  assert.equal(validate(snapshot({ ...v4, legacyTerm: 'false' })), false);
   assert.equal(validate({ ...snapshot(v3), contentVersion: 'integration-v1' }), false);
 
   const db = openDatabase(':memory:');
@@ -497,7 +504,7 @@ test('V1 cloud validation accepts v1/v2/v3, rejects invalid v3 and round-trips v
     method: 'POST',
     url: '/api/v1/saves',
     headers,
-    payload: { saveId, name: 'v3', data },
+    payload: { saveId, name: 'v3-v4', data },
   });
   assert.equal(created.statusCode, 201);
   assert.deepEqual(created.json().data.data, data);
@@ -507,12 +514,16 @@ test('V1 cloud validation accepts v1/v2/v3, rejects invalid v3 and round-trips v
       method: 'PUT',
       url,
       headers,
-      payload: { name: 'v3', expectedRevision: rev, data: snapshot },
+      payload: { name: 'v3-v4', expectedRevision: rev, data: snapshot },
     });
-  const next = snapshot(v3);
+  const next = snapshot(v4);
   assert.equal((await write(next, 1)).statusCode, 200);
   assert.equal(
-    (await write({ ...snapshot(v3), game: { ...v3, campus: null } }, 2)).statusCode,
+    (await write({ ...snapshot(v4), game: { ...v4, legacyTerm: 'false' } }, 2)).statusCode,
+    422,
+  );
+  assert.equal(
+    (await write({ ...snapshot(v4), game: { ...v4, campus: null } }, 2)).statusCode,
     422,
   );
   assert.equal((await write(data, 1)).statusCode, 409);
