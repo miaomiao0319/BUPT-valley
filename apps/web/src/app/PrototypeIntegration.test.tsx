@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import Dexie from 'dexie';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { PrototypeIntegration } from './PrototypeIntegration';
+import { AUTO_SAVE_INTERVAL_MS, PrototypeIntegration } from './PrototypeIntegration';
 import type { GameApplication } from './GameApplication';
 import { sites, toWorld } from '../world/CampusLayout';
 import { createGameplay } from '../gameplay/p0';
@@ -390,4 +390,224 @@ test('宿舍睡觉可取消，满体力连续七天结算后开启新学期并�
     data: [{ revision: 9, summary: { semesterNumber: 2, day: 1 } }],
   });
   repo.close();
+});
+
+type GameplayPort = Extract<ReturnType<typeof createGameplay>, { ok: true }>['data'];
+
+function installSaveLocks() {
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: {
+      request: async (
+        _name: string,
+        _options: unknown,
+        callback: (lock: object) => Promise<unknown>,
+      ) => callback({}),
+    },
+  });
+}
+
+function createTestApplication() {
+  let mode = 'EXPLORING';
+  const location: InteractionLocation | null = null;
+  const world = { sceneId: 'shahe-campus', position: [1, 0.73, 1], rotationY: 0 };
+  return {
+    setGameplayClock: vi.fn(),
+    getMode: () => mode,
+    subscribeMode: () => () => {},
+    isFocusPaused: () => false,
+    subscribeFocusPause: () => () => {},
+    getInteractionLocation: () => location,
+    subscribeInteractionLocation: () => () => {},
+    onInteractionRequested: () => () => {},
+    setMode: (next: string) => {
+      mode = next;
+      return true;
+    },
+    getWorldSnapshot: () => world,
+    restoreWorldSnapshot: vi.fn(() => true),
+  } as unknown as GameApplication;
+}
+
+function gameplayPort(application: GameApplication): GameplayPort {
+  return vi
+    .mocked(application.setGameplayClock)
+    .mock.calls.find((call) => call[0])![0] as GameplayPort;
+}
+
+async function clickEnabledButton(name: string) {
+  const button = await screen.findByRole('button', { name });
+  await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
+  fireEvent.click(button);
+}
+
+test('saves during in-flight edits keep dirty and a later save persists the newer clock', async () => {
+  installSaveLocks();
+  let releaseSave: (() => void) | undefined;
+  let saveCalls = 0;
+  const createRepository = saveRepository.createLocalSaveRepository;
+  const repositorySpy = vi
+    .spyOn(saveRepository, 'createLocalSaveRepository')
+    .mockImplementation((...args) => {
+      const repository = createRepository(...args);
+      const save = repository.save;
+      repository.save = async (request) => {
+        saveCalls++;
+        if (saveCalls === 2) {
+          await new Promise<void>((resolve) => {
+            releaseSave = resolve;
+          });
+        }
+        return save(request);
+      };
+      return repository;
+    });
+  const application = createTestApplication();
+  const view = render(<PrototypeIntegration application={application} />);
+  const repo = createLocalSaveRepository();
+  try {
+    await clickEnabledButton('开始新游戏');
+    await screen.findByText(/高等数学（未签到）/);
+    await waitFor(() => expect(screen.getByText(/最近保存/)).toBeTruthy());
+    const port = gameplayPort(application);
+
+    act(() => port.advanceTime(1000));
+    await waitFor(() => expect(screen.getByText(/有未保存进度/)).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+    await clickEnabledButton('保存游戏');
+    await clickEnabledButton('手动保存');
+    await waitFor(() => expect(releaseSave).toBeDefined());
+
+    act(() => port.advanceTime(1000));
+    releaseSave!();
+    await waitFor(() => {
+      const status = screen.getByRole('status').textContent ?? '';
+      expect(status).not.toContain('保存中');
+      expect(status).toContain('有未保存进度');
+      expect((screen.getByRole('button', { name: '手动保存' }) as HTMLButtonElement).disabled).toBe(
+        false,
+      );
+    });
+    const listed = await repo.list();
+    if (!listed.ok) throw new Error(listed.error.code);
+    const saveId = listed.data[0]!.saveId;
+    expect(listed.data[0]!.revision).toBe(2);
+    const first = await repo.load(saveId);
+    if (!first.ok) throw new Error(first.error.code);
+    const current = port.getSnapshot();
+    expect(
+      (first.data.data.game as unknown as ReturnType<GameplayPort['getSnapshot']>).clock,
+    ).not.toEqual(current.clock);
+
+    await clickEnabledButton('手动保存');
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toMatch(/^已保存 · 最近保存 /),
+    );
+    const second = await repo.load(saveId);
+    if (!second.ok) throw new Error(second.error.code);
+    expect(second.data.revision).toBe(3);
+    expect(
+      (second.data.data.game as unknown as ReturnType<GameplayPort['getSnapshot']>).clock,
+    ).toEqual(port.getSnapshot().clock);
+  } finally {
+    repo.close();
+    view.unmount();
+    repositorySpy.mockRestore();
+  }
+});
+
+test('30-second periodic save writes dirty progress and reports the last save time', async () => {
+  expect(AUTO_SAVE_INTERVAL_MS).toBe(30_000);
+  installSaveLocks();
+  const intervals: Array<() => void> = [];
+  const nativeSetInterval = window.setInterval.bind(window);
+  const intervalSpy = vi.spyOn(window, 'setInterval').mockImplementation(((
+    handler: TimerHandler,
+    timeout?: number,
+    ...args: unknown[]
+  ) => {
+    if (timeout === AUTO_SAVE_INTERVAL_MS && typeof handler === 'function') {
+      intervals.push(() => handler(...args));
+      return 100_000 + intervals.length;
+    }
+    return nativeSetInterval(handler, timeout, ...args);
+  }) as typeof window.setInterval);
+  const application = createTestApplication();
+  const view = render(<PrototypeIntegration application={application} />);
+  const repo = createLocalSaveRepository();
+  try {
+    await clickEnabledButton('开始新游戏');
+    await screen.findByText(/高等数学（未签到）/);
+    await waitFor(() => expect(screen.getByText(/^已保存 · 最近保存 /)).toBeTruthy());
+    await waitFor(() => expect(intervals.length).toBeGreaterThan(0));
+    const port = gameplayPort(application);
+    act(() => port.advanceTime(1000));
+    await waitFor(() => expect(screen.getByText(/有未保存进度/)).toBeTruthy());
+    const before = await repo.list();
+    if (!before.ok) throw new Error(before.error.code);
+    const revision = before.data[0]!.revision;
+
+    await act(async () => intervals.at(-1)!());
+    await waitFor(async () => {
+      const after = await repo.list();
+      expect(after.ok && after.data[0]?.revision).toBe(revision + 1);
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toMatch(/^已保存 · 最近保存 /),
+    );
+  } finally {
+    repo.close();
+    view.unmount();
+    intervalSpy.mockRestore();
+  }
+});
+
+test('retry does not overwrite newer progress with an uncommitted old snapshot', async () => {
+  installSaveLocks();
+  let saveCalls = 0;
+  const createRepository = saveRepository.createLocalSaveRepository;
+  const repositorySpy = vi
+    .spyOn(saveRepository, 'createLocalSaveRepository')
+    .mockImplementation((...args) => {
+      const repository = createRepository(...args);
+      const save = repository.save;
+      repository.save = async (request) => {
+        saveCalls++;
+        if (saveCalls === 2) {
+          return { ok: false as const, error: { code: 'INTERNAL_ERROR' as const } };
+        }
+        return save(request);
+      };
+      return repository;
+    });
+  const application = createTestApplication();
+  const view = render(<PrototypeIntegration debug application={application} />);
+  const repo = createLocalSaveRepository();
+  try {
+    await clickEnabledButton('保存');
+    await waitFor(() => expect(screen.getByText(/上次保存成功/)).toBeTruthy());
+    const port = gameplayPort(application);
+    act(() => port.advanceTime(1000));
+    const stale = port.getSnapshot();
+    await clickEnabledButton('保存');
+    const recovery = await screen.findByRole('button', { name: '核对后重试保存' });
+    act(() => port.advanceTime(1000));
+    const fresh = port.getSnapshot();
+    expect(fresh.clock).not.toEqual(stale.clock);
+
+    fireEvent.click(recovery);
+    await waitFor(() => expect(screen.getByText(/上次保存成功/)).toBeTruthy());
+    const listed = await repo.list();
+    if (!listed.ok) throw new Error(listed.error.code);
+    const loaded = await repo.load(listed.data[0]!.saveId);
+    if (!loaded.ok) throw new Error(loaded.error.code);
+    expect(loaded.data.revision).toBe(2);
+    expect(
+      (loaded.data.data.game as unknown as ReturnType<GameplayPort['getSnapshot']>).clock,
+    ).toEqual(fresh.clock);
+  } finally {
+    repo.close();
+    view.unmount();
+    repositorySpy.mockRestore();
+  }
 });

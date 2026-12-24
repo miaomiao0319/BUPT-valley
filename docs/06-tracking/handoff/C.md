@@ -2,7 +2,7 @@
 
 - 负责人：成员 C
 - 职责：持久化、后端与部署
-- 当前阶段：M3 后端与本地持久化已合入 main；P1/v3 与 A PR #27 角色 ID 兼容复核完成，待正式集成与公网部署
+- 当前阶段：M3 后端与本地持久化已合入 main；P1/v3/v4 兼容复核完成，待正式集成与公网部署
 - 当前任务：C 模块维护与发布前自查；C 暂无新增开放 PR
 - 最近更新：2026-12-23
 
@@ -233,3 +233,10 @@ af88531 独立副本叠加 C 的导入修复。JSON 导入要求同步校验明�
 - 发布前清理：移除未使用的 `/prototype/validate` 原型路由及对应测试；更新 `localSaveRepository.ts` 候选注释；HTTPS Nginx 配置增加 HSTS、X-Frame-Options、Permissions-Policy；`deploy/README.md` 增加正式上线检查清单。
 - 验证结果：根 `npm test` Web 234/234、Server 16/16；Web/server TypeScript、全仓 ESLint、变更文件 Prettier 和 Web build 均通过（构建仍有既有大包告警）。
 - 维护边界：未 commit/push；公网域名/TLS、日志监控、备份自动化和浏览器 E2E 仍待实际部署环境验收。P2 仍为 Backlog，未批准开工。
+
+## 2026-12-23 B v4 复核与 C 侧兼容回归
+
+- 复核 B PR #30（`d76e310`）：业务 `modelVersion=4`、`legacyTerm` 必填布尔、八课与旧入口 `V4_REQUIRED` 行为符合 `PLAYTEST.md`。外层 `schemaVersion: 1`、`contentVersion: integration-playtest-1`、`shahe-campus` 未改，`cloudValidation.ts` 通过真实 `validateSnapshot` 自动接受 v4，C 生产代码无需改动。
+- 补入 `apps/web/src/infrastructure/saveV4Compatibility.test.ts`：覆盖真实 v1/v2/v3/v4 本地往返、旧档经 `createV1Gameplay().restoreSnapshot` 迁移为 `modelVersion: 4, legacyTerm: true` 并写回、旧 P0/P1 入口以 `V4_REQUIRED` 拒绝 v4、v4 课堂 `lesson`/`studyKnowledge` 经保存与 JSON 导入导出保留、畸形 `legacyTerm` 导入拒绝，以及 v4 云端上传、冲突与 `use-cloud` 解决。
+- 更新 `apps/server/app.node-test.ts` 云校验用例：接受 v1/v2/v3/v4，拒绝缺失/非布尔 `legacyTerm` 与损坏 `campus`，真实 HTTP 先存 v3 再写回 v4 并验证冲突及最新数据。
+- 验证结果：根 `npm test` Web 260/260、Server 16/16；Web/server TypeScript、全仓 ESLint、全量 Prettier、Web build 与 `check:docs` 通过（构建仍有既有大包告警）。A 仍需把 App 入口切到 `createV1Gameplay` 并完成真实浏览器七天试玩。

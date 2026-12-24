@@ -177,3 +177,10 @@ Compose TLS 测试启动独立 campus-m3-https，使用临时自签名证书作�
 - 正式回归：`saveV3Compatibility.test.ts` 新增第 5 项，覆盖六个新 `profile.baseModelId` 的 v3 校验、本地保存/读取，以及旧 v2 `default` 保存与迁移后保留；`app.node-test.ts` 新增真实监听 `127.0.0.1` 随机端口的 HTTP 用例，经 `/api/v1/auth` 注册登录后，对六个新 ID 和 `default` 逐个执行 `/api/v1/saves` 创建、读取、删除往返。
 - 发布前清理：移除未使用的 `/prototype/validate` 原型路由及 2 项旧测试；更新 `localSaveRepository.ts` 候选注释；`deploy/nginx.https.conf` 增加 HSTS、X-Frame-Options 和 Permissions-Policy；`deploy/README.md` 增加正式上线检查清单（TLS/域名、日志监控、备份恢复、单实例边界、发布复验）。
 - 验证：根 `npm test` Web 34 文件 234/234、Server 16/16；Web/server `tsc --noEmit` 均通过；Web `vite build` 通过（既有约 5.5 MB 分块告警）；全仓 `eslint .` 通过；变更文件 Prettier 通过。未进行公网部署、真实域名证书、浏览器 E2E 或 Docker 重建。
+
+## 2026-12-23 B v4 复核与 C 侧兼容回归
+
+- 在 `main`（`d76e310`，B PR #30 已合并）复核 v4：业务 `modelVersion=4`、`legacyTerm` 必填布尔、八课与旧入口 `V4_REQUIRED` 行为符合 `PLAYTEST.md`。外层 `schemaVersion: 1`、`contentVersion: integration-playtest-1`、`shahe-campus` 未改，`cloudValidation.ts` 动态调用真实 `validateSnapshot`，C 生产代码无需改动。
+- 补入 `apps/web/src/infrastructure/saveV4Compatibility.test.ts`（3 项）：真实 v1/v2/v3/v4 本地往返，旧档经 `createV1Gameplay().restoreSnapshot` 迁移为 `modelVersion: 4, legacyTerm: true` 并写回，旧 P0/P1 入口以 `V4_REQUIRED` 拒绝 v4；v4 课堂 `lesson`/`studyKnowledge` 经本地保存与 JSON 导入导出保留，畸形 `legacyTerm` 导入拒绝；v4 云端上传、冲突和 `use-cloud` 解决。
+- 更新 `apps/server/app.node-test.ts` 云校验用例：接受 v1/v2/v3/v4，拒绝缺失/非布尔 `legacyTerm` 与损坏 `campus`，真实 HTTP 先存 v3 再写回 v4 并验证冲突及最新数据。
+- 验证结果：根 `npm test` Web 40 文件 260/260、Server 16/16；Web/server `tsc --noEmit`、全仓 `eslint .`、`format:check`、变更文件 Prettier、`npm run build` 与 `npm run check:docs` 均通过（构建仍有既有大包告警）。A 仍需把 App 入口切到 `createV1Gameplay` 并完成真实浏览器七天试玩。
