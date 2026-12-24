@@ -8,11 +8,14 @@ import { firstPersonMovement, preventSidewaysSlide } from './FirstPersonMovement
 import { resolveBuildingOcclusion, type BuildingOcclusionHit } from './CameraAvoidance';
 import {
   computePhotoFraming,
-  PET_IDS,
+  PET_SLOT_IDS,
   PET_WORLD_CONFIG,
   PetWorldController,
+  petSpeciesOf,
+  pickRandomPetVariants,
   type NearbyPet,
   type PetRuntimeState,
+  type PetSlotId,
 } from './PetSystem';
 import { createCatalogPetVisual, type PetVariantId } from './PetCatalog';
 import {
@@ -34,8 +37,10 @@ let rapierReady: Promise<void> | undefined;
 
 export type CreateWorldOptions = {
   petVisualFactory?: PetVisualFactory;
-  petVariants?: Partial<Record<PetId, PetVariantId>>;
+  petVariants?: Partial<Record<PetSlotId, PetVariantId>>;
   onDormExitDoor?: (dormId: string) => void;
+  onDormBedClick?: (dormId: string) => void;
+  onDormNearBedChange?: (near: boolean) => void;
   onCanteenEnterDoor?: (canteenId: string) => void;
   onCanteenExitDoor?: (canteenId: string) => void;
 };
@@ -144,38 +149,49 @@ export async function createWorld(
 
     const campus = createCampusScene();
     const walker = createCampusWalker();
-    const petVariants: Record<PetId, PetVariantId> = {
-      cat: worldOptions.petVariants?.cat ?? 'cat-ginger',
-      dog: worldOptions.petVariants?.dog ?? 'dog-shiba',
+    const randomVariants = pickRandomPetVariants();
+    const petVariants: Record<PetSlotId, PetVariantId> = {
+      cat: worldOptions.petVariants?.cat ?? randomVariants.cat,
+      'cat-2': worldOptions.petVariants?.['cat-2'] ?? randomVariants['cat-2'],
+      dog: worldOptions.petVariants?.dog ?? randomVariants.dog,
+      'dog-2': worldOptions.petVariants?.['dog-2'] ?? randomVariants['dog-2'],
     };
-    const petVisualFactory: PetVisualFactory =
-      worldOptions.petVisualFactory ?? ((id) => createCatalogPetVisual(petVariants[id]));
-    const petVisuals: Record<PetId, PetVisual> = {
-      cat: petVisualFactory('cat'),
-      dog: petVisualFactory('dog'),
+    const createVisualForSlot = (slotId: PetSlotId): PetVisual =>
+      worldOptions.petVisualFactory
+        ? worldOptions.petVisualFactory(petSpeciesOf(slotId))
+        : createCatalogPetVisual(petVariants[slotId]);
+    const petVisuals: Record<PetSlotId, PetVisual> = {
+      cat: createVisualForSlot('cat'),
+      'cat-2': createVisualForSlot('cat-2'),
+      dog: createVisualForSlot('dog'),
+      'dog-2': createVisualForSlot('dog-2'),
     };
-    const petBowls: Record<PetId, PetFoodBowl> = {
+    const petBowls: Record<PetSlotId, PetFoodBowl> = {
       cat: createPetFoodBowl('cat'),
+      'cat-2': createPetFoodBowl('cat'),
       dog: createPetFoodBowl('dog'),
+      'dog-2': createPetFoodBowl('dog'),
     };
-    const petFX: Record<PetId, PetReactionFX> = {
+    const petFX: Record<PetSlotId, PetReactionFX> = {
       cat: createPetReactionFX('classic-big'),
+      'cat-2': createPetReactionFX('classic-big'),
       dog: createPetReactionFX('classic-big'),
+      'dog-2': createPetReactionFX('classic-big'),
     };
-    const petController = new PetWorldController(campus.solids, halfWidth, halfDepth);
+    const petController = new PetWorldController(campus.solids, halfWidth, halfDepth, {
+      randomize: true,
+      roam: true,
+    });
     scene.add(
       campus.group,
       walker.group,
-      petVisuals.cat.group,
-      petVisuals.dog.group,
-      petBowls.cat.group,
-      petBowls.dog.group,
-      petFX.cat.group,
-      petFX.dog.group,
+      ...PET_SLOT_IDS.map((slotId) => petVisuals[slotId].group),
+      ...PET_SLOT_IDS.map((slotId) => petBowls[slotId].group),
+      ...PET_SLOT_IDS.map((slotId) => petFX[slotId].group),
     );
     walker.group.traverse((object) => object.layers.enable(1));
-    for (const id of PET_IDS) {
-      petVisuals[id].group.traverse((object) => object.layers.enable(1));
+    for (const slotId of PET_SLOT_IDS) {
+      petVisuals[slotId].group.traverse((object) => object.layers.enable(1));
     }
     scene.traverse((object) => {
       if (object instanceof THREE.Light) object.layers.enable(1);
@@ -185,18 +201,19 @@ export async function createWorld(
     walker.group.position.set(spawn.x, 0.016, spawn.z);
 
     function syncPetVisuals() {
-      const states = petController.getStates();
-      for (const id of PET_IDS) {
-        const st = states[id];
-        const visual = petVisuals[id];
+      const states = petController.getAllStates();
+      for (const slotId of PET_SLOT_IDS) {
+        const st = states[slotId];
+        const species = petSpeciesOf(slotId);
+        const visual = petVisuals[slotId];
         visual.group.position.set(st.position[0], st.position[1], st.position[2]);
         visual.group.rotation.y = st.rotationY;
         visual.setVisible(st.visible);
         visual.setPose(st.pose, st.phase);
 
         const eating = st.visible && st.pose === 'eat';
-        const bowlDist = id === 'cat' ? 0.34 : 0.44;
-        petBowls[id].setPlaced(
+        const bowlDist = species === 'cat' ? 0.34 : 0.44;
+        petBowls[slotId].setPlaced(
           eating,
           st.position[0] + Math.sin(st.rotationY) * bowlDist,
           st.position[2] + Math.cos(st.rotationY) * bowlDist,
@@ -210,10 +227,10 @@ export async function createWorld(
             st.pose === 'head-bump' ||
             st.pose === 'high-five' ||
             st.pose === 'photo');
-        petFX[id].update(
+        petFX[slotId].update(
           showFX,
           st.position[0],
-          st.position[1] + (id === 'cat' ? 0.56 : 0.76),
+          st.position[1] + (species === 'cat' ? 0.56 : 0.76),
           st.position[2],
           st.phase,
         );
@@ -376,9 +393,26 @@ export async function createWorld(
     }
     applyDayNight(currentMinuteOfDay, true);
     const options = { signal: listeners.signal };
+    let lastNearDormBed = false;
     canvas.addEventListener(
       'pointerdown',
       (event) => {
+        if (
+          activeDorm &&
+          dormInterior &&
+          (activeDorm.phase === 'enter-roam' || activeDorm.phase === 'morning-roam') &&
+          event.button === 0
+        ) {
+          const rect = canvas.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            const ndcY = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+            if (dormInterior.hitTestPlayerBed(ndcX, ndcY)) {
+              worldOptions.onDormBedClick?.(activeDorm.dormId);
+              return;
+            }
+          }
+        }
         if (!enabled || (event.button !== 0 && event.button !== 2)) return;
         pointer = event.pointerId;
         canvas.setPointerCapture(pointer);
@@ -451,8 +485,14 @@ export async function createWorld(
       const rawDelta = previous ? Math.min((now - previous) / 1000, 0.1) : 0;
       if (activeDorm && dormInterior) {
         previous = now;
-        const moveInput = activeDorm.phase === 'morning-roam' ? direction() : { x: 0, z: 0 };
+        const canRoam = activeDorm.phase === 'enter-roam' || activeDorm.phase === 'morning-roam';
+        const moveInput = canRoam ? direction() : { x: 0, z: 0 };
         const dormEvent = dormInterior.update(rawDelta, moveInput);
+        const nearBed = canRoam && dormInterior.isNearPlayerBed();
+        if (nearBed !== lastNearDormBed) {
+          lastNearDormBed = nearBed;
+          worldOptions.onDormNearBedChange?.(nearBed);
+        }
         dormInterior.render(renderer, camera.aspect);
         if (dormEvent === 'exit-door') {
           const dormId = activeDorm.dormId;
@@ -534,12 +574,11 @@ export async function createWorld(
           walker.stride(walkingPhase, isMoving);
         }
         petController.step(step, [next.x, next.y, next.z], walker.group.rotation.y);
-        const petStates = petController.getStates();
+        const allPetStates = petController.getAllStates();
         if (
-          petStates.cat.pose !== 'idle' ||
-          petStates.dog.pose !== 'idle' ||
-          petStates.cat.following ||
-          petStates.dog.following
+          PET_SLOT_IDS.some(
+            (slotId) => allPetStates[slotId].pose !== 'idle' || allPetStates[slotId].following,
+          )
         ) {
           petsActive = true;
         }
@@ -744,7 +783,11 @@ export async function createWorld(
         if (!next) return;
         location = next;
         overview = false;
-        angle = Math.atan2(location.walk[0] - location.eye[0], location.walk[1] - location.eye[1]);
+        const rawVisitYaw = Math.atan2(
+          location.walk[0] - location.eye[0],
+          location.walk[1] - location.eye[1],
+        );
+        angle = Math.round(rawVisitYaw / (Math.PI / 2)) * (Math.PI / 2);
         pitch = 1.12;
         distance = 16;
         const position = { x: location.walk[0], y: 0.73, z: location.walk[1] };
@@ -792,7 +835,13 @@ export async function createWorld(
       getPetStates(): Record<PetId, PetRuntimeState> {
         return petController.getStates();
       },
+      getAllPetStates(): Record<PetSlotId, PetRuntimeState> {
+        return petController.getAllStates();
+      },
       getPetVariants(): Record<PetId, PetVariantId> {
+        return { cat: petVariants.cat, dog: petVariants.dog };
+      },
+      getAllPetVariants(): Record<PetSlotId, PetVariantId> {
         return { ...petVariants };
       },
       setFollowingPet(
@@ -946,16 +995,14 @@ export async function createWorld(
           pitch = 1.02;
           distance = 12;
           focus.set(position.x, 1.13, position.z);
-          // Pick an unobstructed open-air camera angle on the sunny exterior side of the dorm
-          let bestAngle = outwardYaw + 0.36;
+          // Keep camera snapped to the cardinal campus street grid so W/A/S/D always walks straight
+          const cardinalOutward = Math.round(outwardYaw / (Math.PI / 2)) * (Math.PI / 2);
+          let bestAngle = cardinalOutward;
           const candidates = [
-            outwardYaw + 0.36,
-            outwardYaw - 0.36,
-            outwardYaw,
-            outwardYaw + 0.85,
-            outwardYaw - 0.85,
-            outwardYaw + 1.35,
-            outwardYaw - 1.35,
+            cardinalOutward,
+            cardinalOutward + Math.PI / 2,
+            cardinalOutward - Math.PI / 2,
+            cardinalOutward + Math.PI,
           ];
           const testOffset = new THREE.Vector3();
           const testCam = new THREE.Vector3();
@@ -981,6 +1028,8 @@ export async function createWorld(
             }
           }
           angle = bestAngle;
+          lastNearDormBed = false;
+          worldOptions.onDormNearBedChange?.(false);
           applyDayNight(currentMinuteOfDay, true);
           petController.onSceneRestored(
             'shahe-campus',
@@ -1045,11 +1094,13 @@ export async function createWorld(
       setPlayerOutfit(jacketHex: string, trimHex?: string) {
         currentOutfit = { jacketHex, ...(trimHex ? { trimHex } : {}) };
         walker.setOutfitColors(jacketHex, trimHex);
+        dormInterior?.setOutfitColors(jacketHex, trimHex);
         renderRequested = true;
       },
       setPlayerBaseModel(modelId: string) {
         currentBaseModelId = modelId;
         walker.setBaseModel(modelId);
+        dormInterior?.setBaseModel(modelId);
         renderRequested = true;
       },
       setTimeOfDay(minuteOfDay: number) {

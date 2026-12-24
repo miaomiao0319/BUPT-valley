@@ -207,6 +207,7 @@ export function buildOutfitView(snapshot: Snapshot, currentLocationId: string | 
       id: item.id,
       name: item.name,
       color: style.color,
+      trimColor: style.trimColor,
       price: item.cost,
       condition: needsLocation ? `${style.condition}（当前未在活动中心）` : style.condition,
       unlocked: item.eligible && !needsLocation,

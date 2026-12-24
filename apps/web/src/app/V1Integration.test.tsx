@@ -190,9 +190,9 @@ describe('v1.0.0 integration (B createP1Gameplay + 4 courses + board/outfits + v
     expect(screen.getByRole('dialog', { name: '创建角色与课表' })).toBeTruthy();
     expect(screen.getAllByText(/计算机基础/).length).toBeGreaterThan(0);
 
-    // Switch to male avatars and pick 林墨 (boy-linmo)
+    // Switch to male avatars and pick 形象5 (boy-linmo)
     fireEvent.click(screen.getByRole('tab', { name: '男生形象（3）' }));
-    fireEvent.click(screen.getByRole('radio', { name: /林墨/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /形象5/ }));
 
     // Default four-course timetable has a Day 1 08:00-09:30 math class; adding the exact same slot triggers conflict
     const slotSelect = screen.getByLabelText('时段');
@@ -746,19 +746,20 @@ describe('v1.0.0 integration (B createP1Gameplay + 4 courses + board/outfits + v
       />,
     );
 
-    fireEvent.click(await screen.findByRole('button', { name: /休息/ }));
-    expect(await screen.findByRole('dialog', { name: '休息确认' })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: /回宿舍/ }));
+    expect(await screen.findByRole('dialog', { name: '床边休息与睡觉选择' })).toBeTruthy();
     expect(app.getMode()).toBe('MENU');
 
-    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    fireEvent.click(screen.getByRole('button', { name: '离开床边' }));
     await waitFor(() => expect(app.getMode()).toBe('EXPLORING'));
 
-    fireEvent.click(screen.getByRole('button', { name: /休息/ }));
-    expect(await screen.findByRole('dialog', { name: '休息确认' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('radio', { name: /休息 120 分钟/ }));
-    fireEvent.click(screen.getByRole('button', { name: '确认休息' }));
+    fireEvent.click(await screen.findByRole('button', { name: /回宿舍/ }));
+    expect(await screen.findByRole('dialog', { name: '床边休息与睡觉选择' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /小憩/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /小憩 120 分钟/ }));
+    fireEvent.click(screen.getByRole('button', { name: '确认小憩' }));
     await waitFor(() => expect(app.getMode()).toBe('EXPLORING'));
-    expect(screen.getAllByText(/休息 120 分钟，体力 \+20/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/小憩 120 分钟，体力 \+20/).length).toBeGreaterThan(0);
   });
 
   it('switches player base model in-game via menu and saves only when changed', async () => {
@@ -776,11 +777,11 @@ describe('v1.0.0 integration (B createP1Gameplay + 4 courses + board/outfits + v
     fireEvent.click(await screen.findByRole('button', { name: '更换形象' }));
     expect(await screen.findByRole('dialog', { name: '更换角色形象' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('radio', { name: /苏晚/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /形象2/ }));
     fireEvent.click(screen.getByRole('button', { name: '确认更换形象' }));
     await waitFor(() => {
       expect(setPlayerBaseModel).toHaveBeenCalledWith('girl-suwan');
-      expect(screen.getByRole('status').textContent).toContain('苏晚');
+      expect(screen.getByRole('status').textContent).toContain('形象2');
     });
     const verifyRepo = createOwnerSaveRepository(null, () => null, dbBase);
     await waitFor(async () => {
@@ -881,5 +882,167 @@ describe('v1.0.0 integration (B createP1Gameplay + 4 courses + board/outfits + v
     });
     fireEvent.click(await screen.findByRole('button', { name: '查看校园事件' }));
     expect(await screen.findByRole('dialog', { name: '校园随机事件' })).toBeTruthy();
+  });
+
+  it('maps featured and regular course categories from B gameplay into CampusUI timetable', async () => {
+    const dbBase = `v1-course-category-${crypto.randomUUID()}`;
+    const { app } = createMockApplication(null, 'MENU');
+    render(
+      <PrototypeIntegration application={app} accountServices={createGuestServices(dbBase)} />,
+    );
+
+    await screen.findByText('没有可继续的存档。');
+    fireEvent.click(screen.getByRole('button', { name: '开始新游戏' }));
+    const courseBtn = await screen.findByRole('button', { name: '课程' });
+    fireEvent.click(courseBtn);
+
+    const panel = await screen.findByLabelText('课程面板');
+    expect(panel.textContent).toContain('高等数学 · 特色课');
+    expect(panel.textContent).toContain('大学英语 · 特色课');
+    expect(panel.textContent).toContain('大学体育 · 特色课');
+    expect(panel.textContent).toContain('计算机基础 · 特色课');
+    expect(panel.textContent).toContain('大学物理 · 普通课');
+    expect(panel.textContent).toContain('思想政治理论 · 普通课');
+    expect(panel.textContent).toContain('大学语文 · 普通课');
+    expect(panel.textContent).toContain('艺术鉴赏 · 普通课');
+  });
+
+  it('opens pause menu from course panel with avatar switch, shop and wardrobe, and persists chosen avatar across reload', async () => {
+    const dbBase = `v1-avatar-reload-${crypto.randomUUID()}`;
+    const first = createMockApplication(null, 'MENU');
+    const view = render(
+      <PrototypeIntegration
+        application={first.app}
+        accountServices={createGuestServices(dbBase)}
+      />,
+    );
+
+    await screen.findByText('没有可继续的存档。');
+    fireEvent.click(screen.getByRole('button', { name: '开始新游戏' }));
+    fireEvent.click(await screen.findByRole('button', { name: '课程' }));
+    expect(await screen.findByLabelText('课程面板')).toBeTruthy();
+
+    // Clicking 菜单 while 课程面板 is open should still open GameMenu
+    fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+    expect(await screen.findByRole('button', { name: '服装商店' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '我的衣柜' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '更换形象' }));
+
+    expect(await screen.findByRole('dialog', { name: '更换角色形象' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: '男生形象（3）' }));
+    fireEvent.click(screen.getByRole('radio', { name: /形象6/ }));
+    fireEvent.click(screen.getByRole('button', { name: '确认更换形象' }));
+
+    await waitFor(() => {
+      expect(first.setPlayerBaseModel).toHaveBeenCalledWith('boy-luoyang');
+      expect(screen.getByRole('status').textContent).toContain('形象6');
+    });
+    // Wait for auto-save to settle before remounting
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    await waitFor(() => {
+      expect(screen.getByText(/最近保存/)).toBeTruthy();
+    });
+
+    view.unmount();
+    const second = createMockApplication(null, 'MENU');
+    render(
+      <PrototypeIntegration
+        application={second.app}
+        accountServices={createGuestServices(dbBase)}
+      />,
+    );
+    await screen.findByText(/保存时间/);
+    fireEvent.click(screen.getByRole('button', { name: '继续游戏' }));
+    await waitFor(() => {
+      expect(second.setPlayerBaseModel).toHaveBeenCalledWith('boy-luoyang');
+    });
+  });
+
+  it('persists purchased and equipped outfit across sleep to day 2 and save reload', async () => {
+    const dbBase = `v1-outfit-day2-${crypto.randomUUID()}`;
+    const activityLocation: InteractionLocation = {
+      id: 'activity',
+      name: '学生活动中心',
+      action: 'checkIn',
+      businessLocationId: 'activity',
+    };
+    const dormLocation: InteractionLocation = {
+      id: 'north-dorm-a',
+      name: '雁北园宿舍',
+      action: 'rest',
+      businessLocationId: 'north-dorm-a',
+    };
+    const first = createMockApplication(activityLocation, 'MENU');
+
+    const view = render(
+      <PrototypeIntegration
+        application={first.app}
+        accountServices={createGuestServices(dbBase)}
+      />,
+    );
+
+    await screen.findByText('没有可继续的存档。');
+    fireEvent.click(screen.getByRole('button', { name: '开始新游戏' }));
+    await screen.findByRole('button', { name: '菜单' });
+
+    // Buy hoodie at activity center (30 coins from 50 starting coins) and equip it
+    fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+    fireEvent.click(screen.getByRole('button', { name: '服装商店' }));
+    fireEvent.click(screen.getByRole('button', { name: '购买邮苑卫衣' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认操作' }));
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('已获取该服装');
+    });
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    await screen.findByText(/已保存 · 最近保存/);
+
+    fireEvent.click(await screen.findByRole('button', { name: '菜单' }));
+    fireEvent.click(await screen.findByRole('button', { name: '我的衣柜' }));
+    fireEvent.click(screen.getByRole('button', { name: '装备邮苑卫衣' }));
+    await waitFor(() => {
+      expect(first.setPlayerOutfit).toHaveBeenCalledWith('#4f78a8', '#223a54');
+    });
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    await screen.findByText(/已保存 · 最近保存/);
+
+    // Walk to dorm, enter dorm, choose 晚安睡觉 to advance to Day 2
+    first.setLocation(dormLocation);
+    fireEvent.click(await screen.findByRole('button', { name: /回宿舍/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /晚安睡觉/ }));
+    fireEvent.click(await screen.findByRole('button', { name: '确认晚安睡觉' }));
+    await waitFor(() => {
+      expect(screen.getByText(/第2天/)).toBeTruthy();
+      expect(screen.getByText(/已保存 · 最近保存/)).toBeTruthy();
+    });
+
+    // Verify hoodie is still owned & equipped on Day 2
+    fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+    fireEvent.click(await screen.findByRole('button', { name: '我的衣柜' }));
+    expect(
+      (screen.getByRole('button', { name: '装备邮苑卫衣' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(screen.getAllByText('已装备').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+
+    // Reload from persisted save and verify hoodie stays owned & equipped on Day 2
+    view.unmount();
+    const second = createMockApplication(null, 'MENU');
+    render(
+      <PrototypeIntegration
+        application={second.app}
+        accountServices={createGuestServices(dbBase)}
+      />,
+    );
+    await screen.findByText(/保存时间/);
+    fireEvent.click(screen.getByRole('button', { name: '继续游戏' }));
+    await waitFor(() => {
+      expect(second.setPlayerOutfit).toHaveBeenCalledWith('#4f78a8', '#223a54');
+      expect(screen.getByText(/第2天/)).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+    fireEvent.click(screen.getByRole('button', { name: '我的衣柜' }));
+    expect(
+      (screen.getByRole('button', { name: '装备邮苑卫衣' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
   });
 });

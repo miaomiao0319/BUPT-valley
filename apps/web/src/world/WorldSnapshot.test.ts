@@ -15,4 +15,7 @@ test('rejects invalid, obstructed, unsupported, and out-of-bounds exterior posit
   expect(check({ ...valid, position: [30, 0.73, 0] })).toBe(false);
   expect(check({ ...valid, position: [0, 4, 0] })).toBe(false);
   expect(check({ ...valid, rotationY: Number.NaN })).toBe(false);
+  // Standing flush against a building wall (Rapier capsule 0.28 + offset 0.019 = 0.299)
+  // must remain reloadable after a page refresh.
+  expect(check({ ...valid, position: [4 + 1 + 0.299, 0.73, 3] })).toBe(true);
 });

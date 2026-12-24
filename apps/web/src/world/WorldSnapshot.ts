@@ -23,7 +23,8 @@ export function validateCampusSnapshot(
   )
     return false;
   const [x, y, z] = snapshot.position;
-  const radius = 0.3;
+  // Slightly below the physics capsule radius (0.28 + 0.019 contact offset) so valid wall-adjacent saves reload cleanly.
+  const radius = 0.25;
   if (Math.abs(x) > halfWidth - radius - 0.5 || Math.abs(z) > halfDepth - radius - 0.5)
     return false;
   if (y < 0.63 || y > 0.83) return false;

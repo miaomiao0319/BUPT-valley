@@ -4,14 +4,17 @@ import {
   type PlayerAvatarId,
   type PlayerGender,
 } from '../world/PlayerAvatarCatalog';
+import { Avatar3DPreview } from './Avatar3DPreview';
 import { AvatarPortrait } from './NewGameSetupModal';
 
 export function AvatarSwitchModal({
   currentBaseModelId,
+  currentOutfitId = 'default',
   onSelect,
   onClose,
 }: {
   currentBaseModelId: string;
+  currentOutfitId?: string;
   onSelect: (baseModelId: PlayerAvatarId) => { ok: boolean; message: string };
   onClose: () => void;
 }) {
@@ -86,32 +89,46 @@ export function AvatarSwitchModal({
               </div>
             </div>
 
-            <div className="setup-avatar-grid" role="radiogroup" aria-label="可选角色形象">
-              {visibleAvatars.map((avatar) => {
-                const active = avatar.id === selectedId;
-                return (
-                  <button
-                    key={avatar.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    className={`setup-avatar-card${active ? ' active' : ''}`}
-                    onClick={() => setSelectedId(avatar.id)}
-                  >
-                    <AvatarPortrait spec={avatar} />
-                    <div className="setup-avatar-meta">
-                      <strong>{avatar.name}</strong>
-                      <span className="setup-avatar-style">{avatar.styleTitle}</span>
-                      <div className="setup-avatar-tags">
-                        {avatar.tags.map((tag) => (
-                          <span key={tag}>{tag}</span>
-                        ))}
+            <div className="avatar-switch-layout">
+              <div className="avatar-switch-stage">
+                <Avatar3DPreview
+                  baseModelId={selectedAvatar.id}
+                  outfitId={currentOutfitId}
+                  className="avatar-3d-preview avatar-switch-3d"
+                  ariaLabel={`${selectedAvatar.name} 3D模型预览`}
+                />
+                <div className="avatar-switch-stage-info">
+                  <strong>{selectedAvatar.name}</strong>
+                  <span>{selectedAvatar.styleTitle}</span>
+                </div>
+              </div>
+              <div className="setup-avatar-grid" role="radiogroup" aria-label="可选角色形象">
+                {visibleAvatars.map((avatar) => {
+                  const active = avatar.id === selectedId;
+                  return (
+                    <button
+                      key={avatar.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      className={`setup-avatar-card${active ? ' active' : ''}`}
+                      onClick={() => setSelectedId(avatar.id)}
+                    >
+                      <AvatarPortrait spec={avatar} outfitId={currentOutfitId} />
+                      <div className="setup-avatar-meta">
+                        <strong>{avatar.name}</strong>
+                        <span className="setup-avatar-style">{avatar.styleTitle}</span>
+                        <div className="setup-avatar-tags">
+                          {avatar.tags.map((tag) => (
+                            <span key={tag}>{tag}</span>
+                          ))}
+                        </div>
+                        <p>{avatar.description}</p>
                       </div>
-                      <p>{avatar.description}</p>
-                    </div>
-                  </button>
-                );
-              })}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {feedback && (

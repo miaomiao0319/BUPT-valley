@@ -11,8 +11,7 @@ import {
   type CampusSite,
 } from '../world/CampusLayout';
 import { getPetVariantSpec, type PetVariantId } from '../world/PetCatalog';
-import { PET_IDS, type PetRuntimeState } from '../world/PetSystem';
-import type { PetId } from '../world/PetVisual';
+import { PET_SLOT_IDS, type PetRuntimeState, type PetSlotId } from '../world/PetSystem';
 import { PetVariantLegendBadge, PetVariantMapIcon } from './PetMapIcons';
 
 // Curated labels keep dense dormitory and college groups legible at overview scale.
@@ -79,8 +78,8 @@ export type CampusEventMarker = {
 export type CampusMapModalProps = {
   position: [number, number, number] | null;
   cameraYaw: number;
-  petStates: Record<PetId, PetRuntimeState> | null;
-  petVariants: Record<PetId, PetVariantId>;
+  petStates: Partial<Record<PetSlotId, PetRuntimeState>> | null;
+  petVariants: Partial<Record<PetSlotId, PetVariantId>>;
   eventMarkers?: readonly CampusEventMarker[];
   onClose: () => void;
 };
@@ -102,8 +101,8 @@ export function CampusMapModal({
   eventMarkers = [],
   onClose,
 }: CampusMapModalProps) {
-  // Default to view-aligned mode so W always points UP and D always points RIGHT on the 2D map.
-  const [alignToView, setAlignToView] = useState(true);
+  // Default to upright North-Up campus map so the map never appears tilted unexpectedly.
+  const [alignToView, setAlignToView] = useState(false);
 
   const cx = (mapBounds[0] + mapBounds[2]) / 2;
   const cy = (mapBounds[1] + mapBounds[3]) / 2;
@@ -482,16 +481,16 @@ export function CampusMapModal({
 
             {/* Pets (counter-rotated so icons stay upright) */}
             {petStates &&
-              PET_IDS.map((petId) => {
-                const pet = petStates[petId];
-                if (!pet?.visible) return null;
-                const variantId = petVariants[petId];
+              PET_SLOT_IDS.map((slotId) => {
+                const pet = petStates[slotId];
+                const variantId = petVariants[slotId];
+                if (!pet?.visible || !variantId) return null;
                 const spec = getPetVariantSpec(variantId);
                 const px = pet.position[0] / mapScale + 1025;
                 const py = pet.position[2] / mapScale + 753.5;
                 return (
                   <g
-                    key={petId}
+                    key={slotId}
                     transform={`translate(${px} ${py}) rotate(${-mapRotateDeg}) translate(${-px} ${-py})`}
                   >
                     <PetVariantMapIcon
@@ -596,12 +595,13 @@ export function CampusMapModal({
               {eventMarkers.filter((m) => m.active).length} 处进行中）
             </span>
           )}
-          {PET_IDS.map((petId) => {
-            const variantId = petVariants[petId];
+          {PET_SLOT_IDS.map((slotId) => {
+            const variantId = petVariants[slotId];
+            if (!variantId) return null;
             const spec = getPetVariantSpec(variantId);
-            const following = petStates?.[petId]?.following ?? false;
+            const following = petStates?.[slotId]?.following ?? false;
             return (
-              <span key={petId} className="campus-map-legend-item">
+              <span key={slotId} className="campus-map-legend-item">
                 <PetVariantLegendBadge variantId={variantId} />
                 {spec.name}
                 {following ? '（跟随中）' : ''}

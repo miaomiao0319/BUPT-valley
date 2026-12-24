@@ -1,9 +1,44 @@
-import { toWorld } from './CampusLayout';
+import { sites, toWorld } from './CampusLayout';
 import type { CampusSolid } from './CampusScene';
+import { PET_CATALOG, type PetVariantId } from './PetCatalog';
 import type { PetId, PetPose } from './PetVisual';
+
+export type PetSlotId = 'cat' | 'cat-2' | 'dog' | 'dog-2';
+
+export const PET_SLOT_IDS: readonly PetSlotId[] = ['cat', 'cat-2', 'dog', 'dog-2'];
+
+export function petSpeciesOf(slotId: PetSlotId): PetId {
+  return slotId === 'cat' || slotId === 'cat-2' ? 'cat' : 'dog';
+}
+
+export function pickRandomPetVariants(
+  rng: () => number = Math.random,
+): Record<PetSlotId, PetVariantId> {
+  const pickTwo = (species: PetId): [PetVariantId, PetVariantId] => {
+    const pool = PET_CATALOG.filter((item) => item.species === species).map(
+      (item) => item.variantId,
+    );
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = pool[i]!;
+      pool[i] = pool[j]!;
+      pool[j] = tmp;
+    }
+    return [pool[0]!, pool[1] ?? pool[0]!];
+  };
+  const [cat1, cat2] = pickTwo('cat');
+  const [dog1, dog2] = pickTwo('dog');
+  return {
+    cat: cat1,
+    'cat-2': cat2,
+    dog: dog1,
+    'dog-2': dog2,
+  };
+}
 
 export type PetWorldSpec = {
   id: PetId;
+  slotId?: PetSlotId;
   name: string;
   spawnMap: readonly [number, number];
   spawnWorld: readonly [number, number];
@@ -15,12 +50,14 @@ export type PetWorldSpec = {
 
 export type NearbyPet = {
   id: PetId;
+  slotId?: PetSlotId;
   distance: number;
   position: [number, number, number];
 };
 
 export type PetRuntimeState = {
   id: PetId;
+  slotId?: PetSlotId;
   position: [number, number, number];
   rotationY: number;
   pose: PetPose;
@@ -40,11 +77,14 @@ export type PhotoFraming = {
 };
 
 const CAT_SPAWN_MAP: readonly [number, number] = [1330, 676];
+const CAT2_SPAWN_MAP: readonly [number, number] = [825, 650];
 const DOG_SPAWN_MAP: readonly [number, number] = [1035, 668];
+const DOG2_SPAWN_MAP: readonly [number, number] = [1210, 420];
 
 export const PET_WORLD_CONFIG: Record<PetId, PetWorldSpec> = {
   cat: {
     id: 'cat',
+    slotId: 'cat',
     name: '校园小猫',
     spawnMap: CAT_SPAWN_MAP,
     spawnWorld: toWorld(...CAT_SPAWN_MAP),
@@ -55,6 +95,7 @@ export const PET_WORLD_CONFIG: Record<PetId, PetWorldSpec> = {
   },
   dog: {
     id: 'dog',
+    slotId: 'dog',
     name: '校园小狗',
     spawnMap: DOG_SPAWN_MAP,
     spawnWorld: toWorld(...DOG_SPAWN_MAP),
@@ -62,6 +103,23 @@ export const PET_WORLD_CONFIG: Record<PetId, PetWorldSpec> = {
     height: 0.62,
     interactRadius: 3.4,
     speed: 5.8,
+  },
+};
+
+const PET_SLOT_CONFIG: Record<PetSlotId, PetWorldSpec> = {
+  cat: PET_WORLD_CONFIG.cat,
+  'cat-2': {
+    ...PET_WORLD_CONFIG.cat,
+    slotId: 'cat-2',
+    spawnMap: CAT2_SPAWN_MAP,
+    spawnWorld: toWorld(...CAT2_SPAWN_MAP),
+  },
+  dog: PET_WORLD_CONFIG.dog,
+  'dog-2': {
+    ...PET_WORLD_CONFIG.dog,
+    slotId: 'dog-2',
+    spawnMap: DOG2_SPAWN_MAP,
+    spawnWorld: toWorld(...DOG2_SPAWN_MAP),
   },
 };
 
@@ -303,7 +361,10 @@ function lerpAngle(current: number, target: number, factor: number): number {
 }
 
 type InternalPet = {
+  slotId: PetSlotId;
   spec: PetWorldSpec;
+  homeX: number;
+  homeZ: number;
   x: number;
   z: number;
   rotationY: number;
@@ -312,58 +373,152 @@ type InternalPet = {
   stuckTimer: number;
   reactionPose: 'eat' | 'stroke' | 'head-bump' | 'high-five' | null;
   reactionRemaining: number;
+  wanderTarget: [number, number] | null;
+  wanderPause: number;
+  wanderStuck: number;
 };
 
+export type PetControllerOptions = {
+  randomize?: boolean;
+  roam?: boolean;
+  rng?: () => number;
+};
+
+const CAMPUS_APPROACHES = sites.map((site) => toWorld(...site.approach));
+
 export class PetWorldController {
-  private pets: Record<PetId, InternalPet>;
-  private followingPetId: PetId | null = null;
+  private pets: Record<PetSlotId, InternalPet>;
+  private followingSlotId: PetSlotId | null = null;
+  private activeSlotBySpecies: Record<PetId, PetSlotId> = { cat: 'cat', dog: 'dog' };
   private restrictedScene = false;
-  private photoPetId: PetId | null = null;
+  private photoSlotId: PetSlotId | null = null;
+  private readonly roamEnabled: boolean;
+  private readonly rng: () => number;
 
   constructor(
     private readonly solids: readonly CampusSolid[],
     private readonly halfWidth: number,
     private readonly halfDepth: number,
+    options: PetControllerOptions = {},
   ) {
+    this.rng = options.rng ?? Math.random;
+    this.roamEnabled = options.roam ?? Boolean(options.randomize);
+    const occupied: [number, number][] = [];
+    const initSlot = (slotId: PetSlotId): InternalPet => {
+      const pet = this.createInitialPet(
+        slotId,
+        PET_SLOT_CONFIG[slotId],
+        Boolean(options.randomize),
+        occupied,
+      );
+      occupied.push([pet.x, pet.z]);
+      return pet;
+    };
     this.pets = {
-      cat: this.createInitialPet(PET_WORLD_CONFIG.cat),
-      dog: this.createInitialPet(PET_WORLD_CONFIG.dog),
+      cat: initSlot('cat'),
+      'cat-2': initSlot('cat-2'),
+      dog: initSlot('dog'),
+      'dog-2': initSlot('dog-2'),
     };
   }
 
-  private createInitialPet(spec: PetWorldSpec): InternalPet {
-    const [sx, sz] = isPetPositionClear(
-      spec.spawnWorld[0],
-      spec.spawnWorld[1],
-      spec.radius,
-      this.solids,
-      this.halfWidth,
-      this.halfDepth,
-    )
-      ? spec.spawnWorld
-      : resolvePetCollision(
-          spec.spawnWorld[0],
-          spec.spawnWorld[1],
-          spec.radius,
-          this.solids,
-          this.halfWidth,
-          this.halfDepth,
-        );
+  private pickRandomClearSpot(
+    radius: number,
+    avoidPoints: readonly [number, number][],
+    minSpacing = 12,
+  ): [number, number] | null {
+    const spanX = Math.max(4, (this.halfWidth - radius - BOUND_MARGIN - 6) * 2);
+    const spanZ = Math.max(4, (this.halfDepth - radius - BOUND_MARGIN - 6) * 2);
+    for (let attempt = 0; attempt < 90; attempt++) {
+      const cx = (this.rng() - 0.5) * spanX;
+      const cz = (this.rng() - 0.5) * spanZ;
+      if (!isPetPositionClear(cx, cz, radius + 0.35, this.solids, this.halfWidth, this.halfDepth)) {
+        continue;
+      }
+      if (avoidPoints.some(([ax, az]) => Math.hypot(cx - ax, cz - az) < minSpacing)) {
+        continue;
+      }
+      if (CAMPUS_APPROACHES.some(([ax, az]) => Math.hypot(cx - ax, cz - az) < 4.0)) {
+        continue;
+      }
+      return [cx, cz];
+    }
+    return null;
+  }
+
+  private createInitialPet(
+    slotId: PetSlotId,
+    spec: PetWorldSpec,
+    randomize: boolean,
+    occupied: readonly [number, number][],
+  ): InternalPet {
+    const randomSpot = randomize ? this.pickRandomClearSpot(spec.radius, occupied) : null;
+    const [sx, sz] = randomSpot
+      ? randomSpot
+      : isPetPositionClear(
+            spec.spawnWorld[0],
+            spec.spawnWorld[1],
+            spec.radius,
+            this.solids,
+            this.halfWidth,
+            this.halfDepth,
+          )
+        ? spec.spawnWorld
+        : resolvePetCollision(
+            spec.spawnWorld[0],
+            spec.spawnWorld[1],
+            spec.radius,
+            this.solids,
+            this.halfWidth,
+            this.halfDepth,
+          );
     return {
+      slotId,
       spec,
+      homeX: sx,
+      homeZ: sz,
       x: sx,
       z: sz,
-      rotationY: 0,
+      rotationY: randomize ? this.rng() * Math.PI * 2 : 0,
       pose: 'idle',
-      phase: 0,
+      phase: randomize ? this.rng() * Math.PI * 2 : 0,
       stuckTimer: 0,
       reactionPose: null,
       reactionRemaining: 0,
+      wanderTarget: null,
+      wanderPause: randomize ? 0.4 + this.rng() * 1.8 : 2.0,
+      wanderStuck: 0,
     };
   }
 
+  private resolveSlot(petId: PetId, playerPos?: readonly [number, number, number]): PetSlotId {
+    if (this.followingSlotId && petSpeciesOf(this.followingSlotId) === petId) {
+      return this.followingSlotId;
+    }
+    if (playerPos) {
+      const slots: PetSlotId[] = petId === 'cat' ? ['cat', 'cat-2'] : ['dog', 'dog-2'];
+      let best = slots[0]!;
+      let bestDist = Number.POSITIVE_INFINITY;
+      for (const s of slots) {
+        const p = this.pets[s];
+        const d = Math.hypot(playerPos[0] - p.x, playerPos[2] - p.z);
+        if (d < bestDist) {
+          bestDist = d;
+          best = s;
+        }
+      }
+      this.activeSlotBySpecies[petId] = best;
+      return best;
+    }
+    return this.activeSlotBySpecies[petId];
+  }
+
   getFollowingPetId(): PetId | null {
-    return this.followingPetId;
+    return this.followingSlotId ? petSpeciesOf(this.followingSlotId) : null;
+  }
+
+  getFollowingSlotId(): PetSlotId | null {
+    return this.followingSlotId;
   }
 
   isRestrictedScene(): boolean {
@@ -379,19 +534,20 @@ export class PetWorldController {
       playerYaw?: number;
     } = {},
   ): void {
-    const previous = this.followingPetId;
-    this.followingPetId = petId;
+    const previous = this.followingSlotId;
+    const nextSlot = petId ? this.resolveSlot(petId, options.playerPos) : null;
+    this.followingSlotId = nextSlot;
 
     if (options.resetHome) {
-      for (const id of PET_IDS) {
-        if (id !== petId) this.resetPetToHome(id);
+      for (const slotId of PET_SLOT_IDS) {
+        if (slotId !== nextSlot) this.resetSlotToHome(slotId);
       }
-    } else if (previous && previous !== petId) {
+    } else if (previous && previous !== nextSlot) {
       this.pets[previous].stuckTimer = 0;
     }
 
-    if (petId && options.reposition && options.playerPos && !this.restrictedScene) {
-      const pet = this.pets[petId];
+    if (nextSlot && options.reposition && options.playerPos && !this.restrictedScene) {
+      const pet = this.pets[nextSlot];
       const [fx, fz] = findSafeFollowSpot(
         options.playerPos,
         options.playerYaw ?? 0,
@@ -404,14 +560,15 @@ export class PetWorldController {
       pet.z = fz;
       pet.rotationY = Math.atan2(options.playerPos[0] - fx, options.playerPos[2] - fz);
       pet.stuckTimer = 0;
+      pet.wanderTarget = null;
     }
   }
 
-  resetPetToHome(petId: PetId): void {
-    const pet = this.pets[petId];
+  resetSlotToHome(slotId: PetSlotId): void {
+    const pet = this.pets[slotId];
     const [sx, sz] = resolvePetCollision(
-      pet.spec.spawnWorld[0],
-      pet.spec.spawnWorld[1],
+      pet.homeX,
+      pet.homeZ,
       pet.spec.radius,
       this.solids,
       this.halfWidth,
@@ -421,7 +578,12 @@ export class PetWorldController {
     pet.z = sz;
     pet.rotationY = 0;
     pet.stuckTimer = 0;
+    pet.wanderTarget = null;
     pet.pose = 'idle';
+  }
+
+  resetPetToHome(petId: PetId): void {
+    this.resetSlotToHome(this.activeSlotBySpecies[petId]);
   }
 
   onSceneRestored(
@@ -431,11 +593,11 @@ export class PetWorldController {
   ): void {
     this.restrictedScene = sceneId !== 'shahe-campus';
     if (this.restrictedScene) {
-      for (const id of PET_IDS) this.pets[id].stuckTimer = 0;
+      for (const slotId of PET_SLOT_IDS) this.pets[slotId].stuckTimer = 0;
       return;
     }
-    if (this.followingPetId) {
-      const pet = this.pets[this.followingPetId];
+    if (this.followingSlotId) {
+      const pet = this.pets[this.followingSlotId];
       const [fx, fz] = findSafeFollowSpot(
         playerPos,
         playerYaw,
@@ -453,37 +615,55 @@ export class PetWorldController {
   }
 
   triggerReaction(petId: PetId, pose: 'eat' | 'stroke' | 'head-bump' | 'high-five'): void {
-    const pet = this.pets[petId];
+    const slotId = this.activeSlotBySpecies[petId];
+    const pet = this.pets[slotId];
     pet.reactionPose = pose;
     pet.reactionRemaining = 1.6;
     pet.pose = pose;
+    pet.wanderTarget = null;
   }
 
-  setPhotoTarget(petId: PetId | null, position?: readonly [number, number, number], yaw?: number) {
-    this.photoPetId = petId;
-    if (petId && position) {
-      const pet = this.pets[petId];
+  setPhotoTarget(
+    petId: PetId | null,
+    position?: readonly [number, number, number],
+    yaw?: number,
+    slotOverride?: PetSlotId,
+  ) {
+    if (!petId) {
+      this.photoSlotId = null;
+      return;
+    }
+    const slotId = slotOverride ?? this.activeSlotBySpecies[petId];
+    this.photoSlotId = slotId;
+    if (position) {
+      const pet = this.pets[slotId];
       pet.x = position[0];
       pet.z = position[2];
       if (yaw !== undefined) pet.rotationY = yaw;
       pet.pose = 'photo';
       pet.stuckTimer = 0;
+      pet.wanderTarget = null;
     }
   }
 
   getNearbyPet(playerPos: readonly [number, number, number]): NearbyPet | null {
     if (this.restrictedScene) return null;
     let nearest: NearbyPet | null = null;
-    for (const id of PET_IDS) {
-      const pet = this.pets[id];
+    for (const slotId of PET_SLOT_IDS) {
+      const pet = this.pets[slotId];
       const dist = Math.hypot(playerPos[0] - pet.x, playerPos[2] - pet.z);
       if (dist <= pet.spec.interactRadius && (!nearest || dist < nearest.distance)) {
+        const species = petSpeciesOf(slotId);
         nearest = {
-          id,
+          id: species,
+          slotId,
           distance: dist,
           position: [pet.x, 0.02, pet.z],
         };
       }
+    }
+    if (nearest?.slotId) {
+      this.activeSlotBySpecies[nearest.id] = nearest.slotId;
     }
     return nearest;
   }
@@ -491,11 +671,11 @@ export class PetWorldController {
   step(dt: number, playerPos: readonly [number, number, number], playerYaw: number): void {
     if (dt <= 0) return;
 
-    for (const id of PET_IDS) {
-      const pet = this.pets[id];
+    for (const slotId of PET_SLOT_IDS) {
+      const pet = this.pets[slotId];
       pet.phase += dt * 4.2;
 
-      if (this.photoPetId === id) {
+      if (this.photoSlotId === slotId) {
         pet.pose = 'photo';
         continue;
       }
@@ -514,8 +694,10 @@ export class PetWorldController {
         continue;
       }
 
-      if (this.followingPetId === id) {
+      if (this.followingSlotId === slotId) {
         this.stepFollowingPet(pet, dt, playerPos, playerYaw);
+      } else if (this.roamEnabled) {
+        this.stepRoamingPet(pet, dt, playerPos);
       } else {
         pet.pose = 'idle';
         const distToPlayer = Math.hypot(playerPos[0] - pet.x, playerPos[2] - pet.z);
@@ -525,6 +707,125 @@ export class PetWorldController {
         }
       }
     }
+  }
+
+  private stepRoamingPet(
+    pet: InternalPet,
+    dt: number,
+    playerPos: readonly [number, number, number],
+  ): void {
+    const distToPlayer = Math.hypot(playerPos[0] - pet.x, playerPos[2] - pet.z);
+    // Pause politely and face the player when they walk up close to interact.
+    if (distToPlayer <= pet.spec.interactRadius + 0.8) {
+      pet.pose = 'idle';
+      const lookYaw = Math.atan2(playerPos[0] - pet.x, playerPos[2] - pet.z);
+      pet.rotationY = lerpAngle(pet.rotationY, lookYaw, dt * 5.5);
+      return;
+    }
+
+    if (!pet.wanderTarget) {
+      pet.pose = 'idle';
+      pet.wanderPause -= dt;
+      if (pet.wanderPause > 0) return;
+
+      // Pick a free-roaming waypoint anywhere on walkable campus ground (10m..32m away).
+      for (let attempt = 0; attempt < 24; attempt++) {
+        const dir = this.rng() * Math.PI * 2;
+        const dist = 10 + this.rng() * 22;
+        const tx = pet.x + Math.sin(dir) * dist;
+        const tz = pet.z + Math.cos(dir) * dist;
+        if (
+          isPetPositionClear(
+            tx,
+            tz,
+            pet.spec.radius + 0.2,
+            this.solids,
+            this.halfWidth,
+            this.halfDepth,
+          )
+        ) {
+          pet.wanderTarget = [tx, tz];
+          pet.wanderStuck = 0;
+          break;
+        }
+      }
+      if (!pet.wanderTarget) {
+        pet.wanderPause = 1.0;
+      }
+      return;
+    }
+
+    const [tx, tz] = pet.wanderTarget;
+    const distToTarget = Math.hypot(tx - pet.x, tz - pet.z);
+    if (distToTarget < 0.85) {
+      pet.wanderTarget = null;
+      pet.wanderPause = 1.6 + this.rng() * 3.0;
+      pet.pose = 'idle';
+      return;
+    }
+
+    const desiredYaw = Math.atan2(tx - pet.x, tz - pet.z);
+    const roamSpeed = pet.spec.id === 'cat' ? 1.85 : 2.25;
+    const stepDist = Math.min(distToTarget, roamSpeed * dt);
+    const lookahead = Math.min(2.2, Math.max(1.0, distToTarget));
+
+    let chosenYaw: number | null = null;
+    for (const offset of STEER_ANGLES) {
+      const candidateYaw = desiredYaw + offset;
+      const probeX = pet.x + Math.sin(candidateYaw) * lookahead;
+      const probeZ = pet.z + Math.cos(candidateYaw) * lookahead;
+      if (
+        hasClearSegment(
+          pet.x,
+          pet.z,
+          probeX,
+          probeZ,
+          pet.spec.radius,
+          this.solids,
+          this.halfWidth,
+          this.halfDepth,
+        )
+      ) {
+        chosenYaw = candidateYaw;
+        break;
+      }
+    }
+
+    if (chosenYaw === null) {
+      pet.wanderTarget = null;
+      pet.wanderPause = 0.8 + this.rng() * 1.4;
+      pet.pose = 'idle';
+      return;
+    }
+
+    const rawNextX = pet.x + Math.sin(chosenYaw) * stepDist;
+    const rawNextZ = pet.z + Math.cos(chosenYaw) * stepDist;
+    const [nextX, nextZ] = resolvePetCollision(
+      rawNextX,
+      rawNextZ,
+      pet.spec.radius,
+      this.solids,
+      this.halfWidth,
+      this.halfDepth,
+    );
+    const moved = Math.hypot(nextX - pet.x, nextZ - pet.z);
+    pet.x = nextX;
+    pet.z = nextZ;
+    if (moved < stepDist * 0.2) {
+      pet.wanderStuck += dt;
+      if (pet.wanderStuck >= 1.0) {
+        pet.wanderTarget = null;
+        pet.wanderPause = 0.8 + this.rng() * 1.2;
+        pet.pose = 'idle';
+        return;
+      }
+    } else {
+      pet.wanderStuck = 0;
+    }
+
+    pet.rotationY = lerpAngle(pet.rotationY, chosenYaw, dt * 6.5);
+    pet.pose = 'walk';
+    pet.phase += dt * 3.0;
   }
 
   private stepFollowingPet(
@@ -644,21 +945,31 @@ export class PetWorldController {
 
   getStates(): Record<PetId, PetRuntimeState> {
     return {
-      cat: this.toState('cat'),
-      dog: this.toState('dog'),
+      cat: this.toState(this.activeSlotBySpecies.cat),
+      dog: this.toState(this.activeSlotBySpecies.dog),
     };
   }
 
-  private toState(id: PetId): PetRuntimeState {
-    const pet = this.pets[id];
+  getAllStates(): Record<PetSlotId, PetRuntimeState> {
     return {
-      id,
+      cat: this.toState('cat'),
+      'cat-2': this.toState('cat-2'),
+      dog: this.toState('dog'),
+      'dog-2': this.toState('dog-2'),
+    };
+  }
+
+  private toState(slotId: PetSlotId): PetRuntimeState {
+    const pet = this.pets[slotId];
+    return {
+      id: petSpeciesOf(slotId),
+      slotId,
       position: [pet.x, 0.02, pet.z],
       rotationY: pet.rotationY,
       pose: pet.pose,
       phase: pet.phase,
       visible: !this.restrictedScene,
-      following: this.followingPetId === id,
+      following: this.followingSlotId === slotId,
       stuckTimer: pet.stuckTimer,
     };
   }

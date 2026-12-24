@@ -25,6 +25,7 @@ import {
   type AccountServices,
 } from './AccountCloudCoordinator';
 import { AccountCloudModal } from './AccountCloudModal';
+import { Avatar3DPreview } from './Avatar3DPreview';
 import { AvatarSwitchModal } from './AvatarSwitchModal';
 import { NewGameSetupModal, type NewGameSetupResult } from './NewGameSetupModal';
 import { PLAYER_AVATARS, type PlayerAvatarId } from '../world/PlayerAvatarCatalog';
@@ -83,6 +84,7 @@ function persistedFingerprint(s: Snapshot): string {
     c: s.courses,
     p: s.pets,
     k: s.campus,
+    i: s.inventory,
     u: s.profile,
     s: s.semester,
   });
@@ -209,7 +211,12 @@ export function PrototypeIntegration({
     dormId: string;
     dormName: string;
     day: number;
-    stage: 'night-bed' | 'sleeping' | 'morning-wake' | 'morning-roam';
+    stage: 'enter-roam' | 'bed-sit' | 'night-bed' | 'sleeping' | 'morning-wake' | 'morning-roam';
+    atDoor?: boolean;
+    inDorm3D?: boolean;
+    bedStep?: 'choose' | 'nap' | 'sleep';
+    napDuration?: 30 | 60 | 120;
+    bedFeedback?: string;
   } | null>(null);
   const [inCanteen, setInCanteen] = useState(false);
   const snapshot = useSyncExternalStore(
@@ -228,6 +235,10 @@ export function PrototypeIntegration({
   const photoPetId = useSyncExternalStore(
     application.subscribePhotoPet ?? (() => () => {}),
     application.getPhotoPetId ?? (() => null),
+  );
+  const nearDormBed = useSyncExternalStore(
+    application.subscribeNearDormBed ?? (() => () => {}),
+    application.isNearDormBed ?? (() => false),
   );
   const mode = useSyncExternalStore(application.subscribeMode, application.getMode);
 
@@ -260,8 +271,35 @@ export function PrototypeIntegration({
   useEffect(() => {
     if (!application.onDormExitRequested) return;
     return application.onDormExitRequested((dormId) => {
-      setDormCutscene(null);
-      application.exitDormRoom?.(dormId);
+      setDormCutscene((cur) =>
+        cur && cur.dormId === dormId && (cur.stage === 'enter-roam' || cur.stage === 'morning-roam')
+          ? { ...cur, atDoor: true }
+          : cur,
+      );
+    });
+  }, [application]);
+
+  useEffect(() => {
+    if (!application.onDormBedClicked) return;
+    return application.onDormBedClicked((dormId) => {
+      setDormCutscene((cur) => {
+        if (
+          !cur ||
+          cur.dormId !== dormId ||
+          (cur.stage !== 'enter-roam' && cur.stage !== 'morning-roam')
+        ) {
+          return cur;
+        }
+        application.setDormPhase?.('bed-sit');
+        return {
+          ...cur,
+          stage: 'bed-sit',
+          atDoor: false,
+          bedStep: 'choose',
+          napDuration: cur.napDuration ?? 60,
+          bedFeedback: '',
+        };
+      });
     });
   }, [application]);
 
@@ -845,6 +883,39 @@ export function PrototypeIntegration({
       return;
     }
     const now = gameplay.stateReader.getState();
+    if (action === 'rest') {
+      const here = application.getInteractionLocation();
+      if (here && application.enterDormRoom?.(here.id, 'enter-roam')) {
+        setDormCutscene({
+          dormId: here.id,
+          dormName: here.name,
+          day: now.clock.day,
+          stage: 'enter-roam',
+          atDoor: false,
+          inDorm3D: true,
+          bedStep: 'choose',
+          napDuration: 60,
+          bedFeedback: '',
+        });
+        return;
+      }
+      if (here) {
+        // Headless fallback (e.g. unit tests without WebGL dorm interior): open bedside choice directly.
+        application.setMode('MENU');
+        setDormCutscene({
+          dormId: here.id,
+          dormName: here.name,
+          day: now.clock.day,
+          stage: 'bed-sit',
+          atDoor: false,
+          inDorm3D: false,
+          bedStep: 'choose',
+          napDuration: 60,
+          bedFeedback: '',
+        });
+        return;
+      }
+    }
     if (now.modelVersion === 4 && !now.legacyTerm) {
       application.setMode('MENU');
       setLifeConfirm({
@@ -1003,10 +1074,30 @@ export function PrototypeIntegration({
       else lifeAction(target.action);
     });
     const keydown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && application.getPhotoPetId() !== null) {
-        event.preventDefault();
-        application.exitPhotoMode();
-        return;
+      if (event.key === 'Escape') {
+        if (application.getPhotoPetId() !== null) {
+          event.preventDefault();
+          application.exitPhotoMode();
+          return;
+        }
+        if (
+          started &&
+          !busyRef.current &&
+          !gameOpen &&
+          !offer &&
+          !lifeConfirm &&
+          !dormCutscene &&
+          !inCanteen &&
+          !lessonChoice &&
+          !eventPopupId &&
+          panel === null &&
+          application.getMode() === 'EXPLORING'
+        ) {
+          event.preventDefault();
+          application.setMode('MENU');
+          setPanel('menu');
+          return;
+        }
       }
       if (
         event.repeat ||
@@ -1323,7 +1414,7 @@ export function PrototypeIntegration({
   useEffect(() => application.subscribeInteractionLocation(() => setNotice('')), [application]);
   useEffect(() => {
     if (!started) return;
-    const timer = window.setInterval(() => {
+    const triggerAutoSave = () => {
       if (
         !dirtyRef.current ||
         busyRef.current ||
@@ -1336,8 +1427,18 @@ export function PrototypeIntegration({
         return;
       }
       void autoSaveRef.current();
-    }, AUTO_SAVE_INTERVAL_MS);
-    return () => window.clearInterval(timer);
+    };
+    const timer = window.setInterval(triggerAutoSave, AUTO_SAVE_INTERVAL_MS);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') triggerAutoSave();
+    };
+    window.addEventListener('pagehide', triggerAutoSave);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('pagehide', triggerAutoSave);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [application, gameOpen, offer, started]);
   useEffect(() => {
     if (!started || !location || mode !== 'EXPLORING' || application.isFocusPaused()) return;
@@ -1486,20 +1587,22 @@ export function PrototypeIntegration({
     return messages[code] ?? '操作失败：' + code;
   }
   function sleep() {
+    const activeDorm = dormCutscene;
+    const fromDormBed = activeDorm?.stage === 'bed-sit';
     if (
-      panel !== 'sleep' ||
-      application.getMode() !== 'MENU' ||
+      (!fromDormBed && (panel !== 'sleep' || application.getMode() !== 'MENU')) ||
       busyRef.current ||
       application.isFocusPaused()
     )
       return;
     const here = application.getInteractionLocation();
     resume();
-    if (here?.action !== 'rest') return;
-    const move = gameplay.commands.sleep(
-      { locationId: here.businessLocationId },
-      sleepTime.current,
-    );
+    if (here?.action !== 'rest' && !activeDorm) return;
+    const businessLocationId =
+      here?.businessLocationId ?? gameplay.stateReader.getState().rules.dormLocationId;
+    const dormId = activeDorm?.dormId ?? here?.id ?? 'north-dorm-a';
+    const dormName = activeDorm?.dormName ?? here?.name ?? '宿舍';
+    const move = gameplay.commands.sleep({ locationId: businessLocationId }, sleepTime.current);
     if (!move.ok) {
       setNotice(lifeError(move.error.code));
       return;
@@ -1516,16 +1619,75 @@ export function PrototypeIntegration({
     // Sleep publishes dayEnded synchronously. Consume that queued save before resuming input.
     dailyPending.current = false;
     void autoSave();
-    if (
-      nextState.semester.status !== 'completed' &&
-      application.enterDormRoom?.(here.id, 'night-bed')
-    ) {
+    if (nextState.semester.status === 'completed') {
+      if (activeDorm) {
+        setDormCutscene(null);
+        application.exitDormRoom?.(dormId);
+      }
+      return;
+    }
+    if (activeDorm?.inDorm3D && application.setDormPhase) {
+      application.setDormPhase('night-bed');
       setDormCutscene({
-        dormId: here.id,
-        dormName: here.name,
+        dormId,
+        dormName,
         day: nextState.clock.day,
         stage: 'night-bed',
+        atDoor: false,
+        inDorm3D: true,
       });
+      return;
+    }
+    if (application.enterDormRoom?.(dormId, 'night-bed')) {
+      setDormCutscene({
+        dormId,
+        dormName,
+        day: nextState.clock.day,
+        stage: 'night-bed',
+        atDoor: false,
+        inDorm3D: true,
+      });
+    } else if (activeDorm) {
+      setDormCutscene(null);
+    }
+  }
+  function confirmDormNap() {
+    if (!dormCutscene || busyRef.current || saveErrorRef.current) return;
+    const duration = dormCutscene.napDuration ?? 60;
+    const now = gameplay.stateReader.getState();
+    const here = application.getInteractionLocation();
+    const dormLocationId = here?.businessLocationId ?? now.rules.dormLocationId;
+    const result =
+      now.modelVersion === 4 && !now.legacyTerm
+        ? gameplay.commands.rest({ locationId: dormLocationId }, duration, actionStamp(now))
+        : gameplay.commands.rest({ locationId: dormLocationId });
+    if (!result.ok) {
+      const msg = lifeError(result.error.code);
+      sound.play('fail');
+      setNotice(msg);
+      setDormCutscene((cur) => (cur ? { ...cur, bedFeedback: msg } : null));
+      return;
+    }
+    const delta = result.data.actualDelta;
+    const msg = `小憩 ${duration} 分钟，体力 +${delta.energy}`;
+    sound.play('reward');
+    setNotice(msg);
+    void autoSave();
+    if (dormCutscene.inDorm3D) {
+      application.setDormPhase?.('enter-roam');
+      setDormCutscene((cur) =>
+        cur
+          ? {
+              ...cur,
+              stage: 'enter-roam',
+              bedStep: 'choose',
+              bedFeedback: msg,
+            }
+          : null,
+      );
+    } else {
+      setDormCutscene(null);
+      application.setMode('EXPLORING');
     }
   }
   const names = new Map(snapshot.courses.timetable.names.map((item) => [item.courseId, item.name]));
@@ -1549,6 +1711,7 @@ export function PrototypeIntegration({
       time: time(session.startMinute),
       place: session.locationId === 'teaching' ? '教学实验综合楼' : '学生活动中心',
       attendance: attendanceLabel,
+      category: isFeatured(session.courseId) ? ('featured' as const) : ('regular' as const),
     };
   });
   const next = courses.find(
@@ -1663,7 +1826,7 @@ export function PrototypeIntegration({
     stateVersionRef.current += 1;
     dirtyRef.current = true;
     setDirty(true);
-    if (!busyRef.current && slot.current.id) void autoSave();
+    if (slot.current.id) void autoSave();
     return { ok: true, message };
   }
 
@@ -1878,17 +2041,30 @@ export function PrototypeIntegration({
         onClose={resume}
       />
     );
-  if (panel === 'shop' || panel === 'wardrobe')
+  if (panel === 'shop' || panel === 'wardrobe') {
+    const currentAvatarSpec =
+      PLAYER_AVATARS.find((item) => item.id === snapshot.profile.baseModelId) ?? PLAYER_AVATARS[0]!;
     return (
       <OutfitPanel
         items={outfitItems}
         balance={currentCoins}
         wardrobe={panel === 'wardrobe'}
+        renderPreview={(outfit) => (
+          <Avatar3DPreview
+            baseModelId={currentAvatarSpec.id}
+            outfitId={outfit.id}
+            outfitColor={outfit.color}
+            outfitTrimColor={outfit.trimColor}
+            className="avatar-3d-preview"
+            ariaLabel={`${currentAvatarSpec.name}试穿${outfit.name}3D预览`}
+          />
+        )}
         onCommand={runP1Command}
         commandContext={{ sessionId: p1SessionId }}
         onClose={resume}
       />
     );
+  }
   if (panel === 'practice')
     return (
       <div className="prototype-game">
@@ -1919,6 +2095,7 @@ export function PrototypeIntegration({
     return (
       <AvatarSwitchModal
         currentBaseModelId={snapshot.profile.baseModelId}
+        currentOutfitId={snapshot.profile.equippedOutfitId}
         onSelect={handleSwitchBaseModel}
         onClose={resume}
       />
@@ -2017,7 +2194,35 @@ export function PrototypeIntegration({
         </section>
       </div>
     );
-  if (dormCutscene)
+  if (dormCutscene) {
+    const isDormRoaming =
+      dormCutscene.stage === 'enter-roam' || dormCutscene.stage === 'morning-roam';
+    const sitOnBed = () => {
+      application.setDormPhase?.('bed-sit');
+      setDormCutscene((cur) =>
+        cur
+          ? {
+              ...cur,
+              stage: 'bed-sit',
+              atDoor: false,
+              bedStep: 'choose',
+              napDuration: cur.napDuration ?? 60,
+              bedFeedback: '',
+            }
+          : null,
+      );
+    };
+    const leaveBed = () => {
+      if (dormCutscene.inDorm3D) {
+        application.setDormPhase?.('enter-roam');
+        setDormCutscene((cur) =>
+          cur ? { ...cur, stage: 'enter-roam', bedStep: 'choose', bedFeedback: '' } : null,
+        );
+      } else {
+        setDormCutscene(null);
+        application.setMode('EXPLORING');
+      }
+    };
     return dormCutscene.stage === 'sleeping' ? (
       <div className="dorm-cutscene-blackout" role="status" aria-live="polite">
         <div className="dorm-cutscene-sleep-copy">
@@ -2031,7 +2236,143 @@ export function PrototypeIntegration({
         </div>
       </div>
     ) : (
-      <div className="dorm-cutscene-hud" role="dialog" aria-label="宿舍休息画面">
+      <div className="dorm-cutscene-hud" role="dialog" aria-label="宿舍画面">
+        {dormCutscene.stage === 'bed-sit' && (
+          <section className="dorm-bed-modal" role="dialog" aria-label="床边休息与睡觉选择">
+            {dormCutscene.bedStep === 'nap' ? (
+              <>
+                <h2>小憩 · 补充体力</h2>
+                <p>
+                  第{snapshot.clock.day}天 · {time(snapshot.clock.minuteOfDay)} · 当前体力{' '}
+                  {snapshot.resources.energy}/100
+                </p>
+                <div className="dorm-bed-durations" role="radiogroup" aria-label="小憩时长">
+                  {([30, 60, 120] as const).map((minutes) => (
+                    <button
+                      key={minutes}
+                      type="button"
+                      role="radio"
+                      aria-checked={(dormCutscene.napDuration ?? 60) === minutes}
+                      onClick={() =>
+                        setDormCutscene((cur) =>
+                          cur ? { ...cur, napDuration: minutes, bedFeedback: '' } : null,
+                        )
+                      }
+                    >
+                      小憩 {minutes} 分钟（体力 +{minutes / 2}）
+                    </button>
+                  ))}
+                </div>
+                {dormCutscene.bedFeedback && <p role="alert">{dormCutscene.bedFeedback}</p>}
+                <div className="dorm-bed-footer">
+                  <button
+                    type="button"
+                    className="dorm-exit-btn dorm-exit-btn-secondary"
+                    onClick={() =>
+                      setDormCutscene((cur) =>
+                        cur ? { ...cur, bedStep: 'choose', bedFeedback: '' } : null,
+                      )
+                    }
+                  >
+                    返回
+                  </button>
+                  <button
+                    type="button"
+                    className="dorm-exit-btn"
+                    disabled={busy}
+                    onClick={confirmDormNap}
+                  >
+                    确认小憩
+                  </button>
+                </div>
+              </>
+            ) : dormCutscene.bedStep === 'sleep' ? (
+              <>
+                <h2>晚安睡觉</h2>
+                <p>
+                  第{snapshot.clock.day}天 · {time(snapshot.clock.minuteOfDay)}
+                </p>
+                <p>
+                  {snapshot.clock.minuteOfDay < 480
+                    ? '睡到今天 08:00'
+                    : snapshot.clock.day === 7
+                      ? '结束本学期并结算'
+                      : '睡到明天 08:00'}
+                  ，体力恢复至 100。错过的课程将记为缺勤。
+                </p>
+                <div className="dorm-bed-footer">
+                  <button
+                    type="button"
+                    className="dorm-exit-btn dorm-exit-btn-secondary"
+                    onClick={() =>
+                      setDormCutscene((cur) =>
+                        cur ? { ...cur, bedStep: 'choose', bedFeedback: '' } : null,
+                      )
+                    }
+                  >
+                    返回
+                  </button>
+                  <button
+                    type="button"
+                    className="dorm-exit-btn"
+                    disabled={busy || !!saveError}
+                    onClick={() => {
+                      const { day, minuteOfDay } = gameplay.stateReader.getState().clock;
+                      sleepTime.current = { day, minuteOfDay };
+                      sleep();
+                    }}
+                  >
+                    确认晚安睡觉
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <h2>坐在床边 · {dormCutscene.dormName}</h2>
+                <p>
+                  第{snapshot.clock.day}天 · {time(snapshot.clock.minuteOfDay)} · 当前体力{' '}
+                  {snapshot.resources.energy}/100
+                </p>
+                <div className="dorm-bed-mode-grid">
+                  <button
+                    type="button"
+                    className="dorm-bed-choice-btn"
+                    onClick={() =>
+                      setDormCutscene((cur) =>
+                        cur ? { ...cur, bedStep: 'nap', bedFeedback: '' } : null,
+                      )
+                    }
+                  >
+                    <strong>小憩</strong>
+                    <span>休息一段时间补充体力（可选 30 / 60 / 120 分钟）</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="dorm-bed-choice-btn"
+                    disabled={!!saveError}
+                    onClick={() =>
+                      setDormCutscene((cur) =>
+                        cur ? { ...cur, bedStep: 'sleep', bedFeedback: '' } : null,
+                      )
+                    }
+                  >
+                    <strong>晚安睡觉</strong>
+                    <span>直接睡觉变到第二天 08:00，体力回满</span>
+                  </button>
+                </div>
+                <div className="dorm-bed-footer">
+                  <button
+                    type="button"
+                    className="dorm-exit-btn dorm-exit-btn-secondary"
+                    onClick={leaveBed}
+                  >
+                    离开床边
+                  </button>
+                </div>
+              </>
+            )}
+          </section>
+        )}
         <div className="dorm-cutscene-bar">
           <div>
             <strong>
@@ -2039,14 +2380,24 @@ export function PrototypeIntegration({
                 ? `${dormCutscene.dormName} · 402 寝室 · 准备入睡`
                 : dormCutscene.stage === 'morning-wake'
                   ? `天亮了 · 第 ${dormCutscene.day} 天 08:00`
-                  : `${dormCutscene.dormName} · 402 寝室`}
+                  : dormCutscene.stage === 'bed-sit'
+                    ? `${dormCutscene.dormName} · 402 寝室 · 坐在床边`
+                    : `${dormCutscene.dormName} · 402 寝室`}
             </strong>
             <span>
               {dormCutscene.stage === 'night-bed'
                 ? '回到宿舍盖好被子躺下休息，今晚好好睡一觉...'
                 : dormCutscene.stage === 'morning-wake'
-                  ? '清晨阳光照进宿舍！体力已恢复至 100，下床活动一下吧。'
-                  : '按 WASD / 方向键在宿舍走动，走到门口「出门」地垫即可下楼。'}
+                  ? '清晨阳光照进宿舍，站在窗边迎着晨光醒来！体力已恢复至 100。'
+                  : dormCutscene.stage === 'bed-sit'
+                    ? '已坐到床边，请选择「小憩」补充体力或「晚安睡觉」到第二天。'
+                    : dormCutscene.atDoor
+                      ? '已走到寝室门口，是否现在下楼出门？'
+                      : nearDormBed
+                        ? '已走到床边，点击床铺或右侧按钮坐到床上。'
+                        : dormCutscene.bedFeedback
+                          ? `${dormCutscene.bedFeedback} · 走到床边点击床可继续休息，走到门口可下楼。`
+                          : '按 WASD / 方向键在宿舍内走动，走到床边点击床可小憩或睡觉，走到门口可选择下楼。'}
             </span>
           </div>
           {dormCutscene.stage === 'morning-wake' && (
@@ -2055,28 +2406,47 @@ export function PrototypeIntegration({
               className="dorm-exit-btn"
               onClick={() => {
                 application.setDormPhase?.('morning-roam');
-                setDormCutscene((cur) => (cur ? { ...cur, stage: 'morning-roam' } : null));
+                setDormCutscene((cur) =>
+                  cur ? { ...cur, stage: 'morning-roam', atDoor: false } : null,
+                );
               }}
             >
-              下床活动
+              在宿舍走动
             </button>
           )}
-          {dormCutscene.stage === 'morning-roam' && (
-            <button
-              type="button"
-              className="dorm-exit-btn"
-              onClick={() => {
-                const dormId = dormCutscene.dormId;
-                setDormCutscene(null);
-                application.exitDormRoom?.(dormId);
-              }}
-            >
-              直接下楼
+          {isDormRoaming && nearDormBed && !dormCutscene.atDoor && (
+            <button type="button" className="dorm-exit-btn" onClick={sitOnBed}>
+              坐到床上
             </button>
+          )}
+          {isDormRoaming && dormCutscene.atDoor && (
+            <div className="dorm-exit-actions">
+              <button
+                type="button"
+                className="dorm-exit-btn"
+                onClick={() => {
+                  const dormId = dormCutscene.dormId;
+                  setDormCutscene(null);
+                  application.exitDormRoom?.(dormId);
+                }}
+              >
+                下楼出门
+              </button>
+              <button
+                type="button"
+                className="dorm-exit-btn dorm-exit-btn-secondary"
+                onClick={() => {
+                  setDormCutscene((cur) => (cur ? { ...cur, atDoor: false } : null));
+                }}
+              >
+                留在宿舍
+              </button>
+            </div>
           )}
         </div>
       </div>
     );
+  }
   if (inCanteen)
     return (
       <div className="dorm-cutscene-hud" role="dialog" aria-label="学生餐厅室内">
@@ -2194,7 +2564,12 @@ export function PrototypeIntegration({
           onPanelChange={(open) => application.setMode(open ? 'MENU' : 'EXPLORING')}
           onAction={(action) => {
             if (action === 'tasks') setShowTasks((v) => !v);
-            else if (!busyRef.current && application.getMode() === 'EXPLORING') {
+            else if (
+              !busyRef.current &&
+              (application.getMode() === 'EXPLORING' ||
+                (application.getMode() === 'MENU' && panel === null))
+            ) {
+              if (application.getMode() === 'MENU') setCampusUiKey((k) => k + 1);
               application.setMode('MENU');
               setPanel('menu');
             }
@@ -2214,7 +2589,12 @@ export function PrototypeIntegration({
               />
             ),
             onBoard: () => {
-              if (!busyRef.current && application.getMode() === 'EXPLORING') {
+              if (
+                !busyRef.current &&
+                (application.getMode() === 'EXPLORING' ||
+                  (application.getMode() === 'MENU' && panel === null))
+              ) {
+                if (application.getMode() === 'MENU') setCampusUiKey((k) => k + 1);
                 application.setMode('MENU');
                 setPanel('board');
               }
@@ -2276,7 +2656,7 @@ export function PrototypeIntegration({
               ? '课程签到'
               : location.action === 'meal'
                 ? '用餐'
-                : '休息'}
+                : '回宿舍'}
           </button>
           {location.id === 'student' && (
             <button
@@ -2287,20 +2667,6 @@ export function PrototypeIntegration({
               }}
             >
               进入食堂
-            </button>
-          )}
-          {location.action === 'rest' && (
-            <button
-              disabled={!!saveError}
-              onClick={() => {
-                if (application.getMode() !== 'EXPLORING' || application.isFocusPaused()) return;
-                const { day, minuteOfDay } = gameplay.stateReader.getState().clock;
-                sleepTime.current = { day, minuteOfDay };
-                application.setMode('MENU');
-                setPanel('sleep');
-              }}
-            >
-              睡觉
             </button>
           )}
           {(() => {

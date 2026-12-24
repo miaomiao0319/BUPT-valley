@@ -10,30 +10,289 @@
   font-size: 2.5rem;
   letter-spacing: 0.5em;
 }
-.campus-outfit {
+
+/* Outfit Shop & Wardrobe: spacious two-part layout (Try-On Showcase + Purchase/Equip List) */
+.campus-ui .campus-dialog:has(.campus-outfit-showcase) {
+  width: min(760px, 100%);
+}
+
+.campus-outfit-showcase {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.campus-outfit-summary {
+  margin: 0;
+  font-size: 13px;
+  color: #4f6758;
+}
+
+.campus-outfit-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 14px;
+  align-items: stretch;
+}
+
+.campus-outfit-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 12px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #f3f7ee 0%, #e7f0e2 100%);
+  border: 1px solid #d2e0cc;
+  text-align: center;
+}
+
+.campus-outfit-stage-figure {
+  width: 184px;
+  height: 216px;
   display: flex;
   align-items: center;
-  gap: 1rem;
-  margin-block: 0.5rem;
+  justify-content: center;
 }
-.campus-outfit i {
+
+.campus-outfit-stage-figure > svg,
+.campus-outfit-stage-figure > .avatar-3d-preview {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.campus-outfit-stage-meta {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.campus-outfit-stage-meta h3 {
+  margin: 0;
+  font-size: 16px;
+  color: #273e31;
+}
+
+.campus-outfit-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #4e6557;
+}
+
+.campus-outfit-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.campus-outfit-swatch i {
   display: inline-block;
-  width: 2.6rem;
-  height: 2.4rem;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1px solid rgba(39, 62, 49, 0.25);
+}
+
+.campus-outfit-price {
+  font-weight: 600;
+  color: #376146;
+}
+
+.campus-outfit-condition {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #5a7062;
+}
+
+.campus-outfit-catalog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #f2f6ee;
+  border: 1px solid #d7e3d2;
+}
+
+.campus-outfit-catalog-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.campus-outfit-catalog-head h3 {
+  margin: 0;
+  font-size: 14px;
+  color: #2c4436;
+}
+
+.campus-outfit-catalog-head span {
+  font-size: 12px;
+  color: #698270;
+}
+
+.campus-outfit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 8px;
+}
+
+.campus-ui button.campus-outfit-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 8px;
+  border-radius: 10px;
+  background: #fbfcf7;
+  border: 1.5px solid #d5e1cf;
+  color: #2f4639;
+  box-shadow: none;
+  text-align: center;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    transform 0.12s ease;
+}
+
+.campus-ui button.campus-outfit-card:hover {
+  background: #eef5ea;
+  border-color: #6f9a79;
+  color: #273e31;
+}
+
+.campus-ui button.campus-outfit-card.is-selected {
+  background: #e2f0df;
+  border-color: var(--campus-accent);
+  color: #233b2d;
+  box-shadow: 0 0 0 2px rgba(80, 121, 91, 0.2);
+}
+
+.campus-outfit-garment {
+  width: 52px;
+  height: 48px;
+  display: block;
+}
+
+.campus-outfit-card strong {
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.campus-outfit-pill {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e6efe2;
+  color: #486452;
+}
+
+.campus-outfit-card.is-selected .campus-outfit-pill {
+  background: #50795b;
+  color: #ffffff;
+}
+
+.campus-outfit-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid #d3dfd0;
+}
+
+.campus-outfit-section-head h3 {
+  margin: 0;
+  font-size: 14px;
+  color: #2c4436;
+}
+
+.campus-outfit-section-head span {
+  font-size: 12px;
+  color: #698270;
+}
+
+/* Action rows rendered by CampusService ActionList beneath the showcase */
+.campus-ui
+  .campus-dialog:has(.campus-outfit-showcase)
+  > div:not(.campus-panel-head):not(.campus-outfit-showcase):not([role='group']) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  margin-top: 8px;
+  border-radius: 10px;
+  background: #edf3e9;
+  border: 1px solid #dce6d8;
+}
+
+.campus-ui
+  .campus-dialog:has(.campus-outfit-showcase)
+  > div:not(.campus-panel-head):not(.campus-outfit-showcase):not([role='group'])
+  > button {
   flex: none;
-  clip-path: polygon(
-    24% 0,
-    36% 0,
-    50% 17%,
-    64% 0,
-    76% 0,
-    100% 22%,
-    84% 48%,
-    73% 39%,
-    73% 100%,
-    27% 100%,
-    27% 39%,
-    16% 48%,
-    0 22%
-  );
+  white-space: nowrap;
+  min-width: 116px;
+}
+
+.campus-ui
+  .campus-dialog:has(.campus-outfit-showcase)
+  > div:not(.campus-panel-head):not(.campus-outfit-showcase):not([role='group'])
+  > span {
+  flex: 1;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #556b5e;
+  text-align: right;
+}
+
+.campus-ui .campus-dialog:has(.campus-outfit-showcase) > div[role='group'] {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #e5efe0;
+  border: 1px solid #bfd3ba;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.campus-ui .campus-dialog:has(.campus-outfit-showcase) > div[role='group'] > p {
+  flex: 1 0 100%;
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #273e31;
+}
+
+@media (max-width: 640px) {
+  .campus-outfit-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .campus-ui
+    .campus-dialog:has(.campus-outfit-showcase)
+    > div:not(.campus-panel-head):not(.campus-outfit-showcase):not([role='group']) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .campus-ui
+    .campus-dialog:has(.campus-outfit-showcase)
+    > div:not(.campus-panel-head):not(.campus-outfit-showcase):not([role='group'])
+    > span {
+    text-align: left;
+  }
 }

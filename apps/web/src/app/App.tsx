@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { GameApplication } from './GameApplication';
 import { type PetVariantId } from '../world/PetCatalog';
-import { type PetRuntimeState } from '../world/PetSystem';
-import type { PetId } from '../world/PetVisual';
+import { type PetRuntimeState, type PetSlotId } from '../world/PetSystem';
 import { CampusMapModal } from './CampusMapModal';
 import './CampusPreview.css';
 import { PrototypeIntegration } from './PrototypeIntegration';
@@ -37,8 +36,10 @@ export function App({
   const [firstPerson, setFirstPerson] = useState(false);
   const [position, setPosition] = useState<[number, number, number] | null>(null);
   const [cameraYaw, setCameraYaw] = useState(0);
-  const [petStates, setPetStates] = useState<Record<PetId, PetRuntimeState> | null>(null);
-  const [petVariants, setPetVariants] = useState<Record<PetId, PetVariantId>>({
+  const [petStates, setPetStates] = useState<Partial<Record<PetSlotId, PetRuntimeState>> | null>(
+    null,
+  );
+  const [petVariants, setPetVariants] = useState<Partial<Record<PetSlotId, PetVariantId>>>({
     cat: 'cat-ginger',
     dog: 'dog-shiba',
   });
@@ -47,8 +48,9 @@ export function App({
     const update = () => {
       setPosition(application.getWorldSnapshot()?.position ?? null);
       setCameraYaw(application.getCameraYaw?.() ?? 0);
-      setPetStates(application.getPetStates?.() ?? null);
-      if (application.getPetVariants) setPetVariants(application.getPetVariants());
+      setPetStates(application.getAllPetStates?.() ?? application.getPetStates?.() ?? null);
+      if (application.getAllPetVariants) setPetVariants(application.getAllPetVariants());
+      else if (application.getPetVariants) setPetVariants(application.getPetVariants());
     };
     update();
     const timer = window.setInterval(update, 150);

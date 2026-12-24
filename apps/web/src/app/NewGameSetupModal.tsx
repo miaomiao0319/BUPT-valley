@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
   TERM_RULES,
   termTimetable,
@@ -44,22 +44,33 @@ export interface NewGameSetupResult {
   timetable: V1Timetable;
 }
 
-export function AvatarPortrait({ spec }: { spec: PlayerAvatarSpec }) {
+export function AvatarPortrait({
+  spec,
+  outfitId = 'default',
+  outfitColor,
+  outfitTrimColor,
+  className = 'setup-avatar-portrait',
+}: {
+  spec: PlayerAvatarSpec;
+  outfitId?: string;
+  outfitColor?: string;
+  outfitTrimColor?: string;
+  className?: string;
+}) {
   const p = spec.palette;
+  const gradientId = useId();
+  const outfitStyle = findOutfitStyle(outfitId);
+  const mainColor = outfitColor ?? outfitStyle.color;
+  const trimColor = outfitTrimColor ?? outfitStyle.trimColor;
   return (
-    <svg
-      className="setup-avatar-portrait"
-      viewBox="0 0 88 96"
-      role="img"
-      aria-label={`${spec.name}形象预览`}
-    >
+    <svg className={className} viewBox="0 0 88 96" role="img" aria-label={`${spec.name}形象预览`}>
       <defs>
-        <linearGradient id={`bg-${spec.id}`} x1="0%" y1="0%" x2="100%" y2="100%">
+        <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stopColor="#f8f4ec" />
           <stop offset="100%" stopColor="#e5efe4" />
         </linearGradient>
       </defs>
-      <rect x="2" y="2" width="84" height="92" rx="12" fill={`url(#bg-${spec.id})`} />
+      <rect x="2" y="2" width="84" height="92" rx="12" fill={`url(#${gradientId})`} />
 
       {/* Back hair layer */}
       {spec.hairStyle === 'high-ponytail' && (
@@ -85,9 +96,65 @@ export function AvatarPortrait({ spec }: { spec: PlayerAvatarSpec }) {
       )}
 
       {/* Shoulders & campus outfit */}
-      <path d="M18 92 C19 72 29 66 44 66 C59 66 69 72 70 92 Z" fill="#f0e8d7" />
-      <path d="M35 66 L44 76 L53 66 Z" fill={p.innerShirt} />
-      <rect x="42.5" y="75" width="3" height="17" fill="#684752" opacity="0.65" />
+      <path d="M18 92 C19 72 29 66 44 66 C59 66 69 72 70 92 Z" fill={mainColor} />
+      {outfitId === 'hoodie' ? (
+        <>
+          <path d="M29 67 C34 74 54 74 59 67 L55 75 C49 79 39 79 33 75 Z" fill={trimColor} />
+          <line
+            x1="39"
+            y1="75"
+            x2="38"
+            y2="86"
+            stroke="#f8faf5"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
+          <line
+            x1="49"
+            y1="75"
+            x2="50"
+            y2="86"
+            stroke="#f8faf5"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
+          <path d="M31 87 L57 87 L59 92 L29 92 Z" fill={trimColor} opacity="0.35" />
+        </>
+      ) : outfitId === 'scholar' ? (
+        <>
+          <path d="M35 66 L44 80 L53 66 Z" fill={p.innerShirt} />
+          <path d="M32 67 L42 82 L37 83 L29 70 Z" fill={trimColor} />
+          <path d="M56 67 L46 82 L51 83 L59 70 Z" fill={trimColor} />
+          <circle cx="44" cy="84" r="1.6" fill={trimColor} />
+          <circle cx="44" cy="89" r="1.6" fill={trimColor} />
+          <rect x="51" y="78" width="6" height="4" rx="1" fill={trimColor} />
+        </>
+      ) : outfitId === 'friend' ? (
+        <>
+          <path
+            d="M30 66 C34 73 54 73 58 66 C58 72 52 76 44 76 C36 76 30 72 30 66 Z"
+            fill="#fff7e6"
+          />
+          <rect x="42.8" y="74" width="2.4" height="18" fill={trimColor} opacity="0.85" />
+          <circle cx="54" cy="82" r="2.4" fill={trimColor} />
+          <circle cx="51.8" cy="79" r="1.1" fill={trimColor} />
+          <circle cx="54" cy="78.2" r="1.1" fill={trimColor} />
+          <circle cx="56.2" cy="79" r="1.1" fill={trimColor} />
+        </>
+      ) : outfitId === 'volunteer' ? (
+        <>
+          <path d="M18 92 C19 72 29 66 44 66 C59 66 69 72 70 92 Z" fill={p.innerShirt} />
+          <path d="M28 68 L39 68 L41 92 L26 92 Z" fill={mainColor} />
+          <path d="M60 68 L49 68 L47 92 L62 92 Z" fill={mainColor} />
+          <path d="M39 68 L44 78 L49 68" fill="none" stroke={trimColor} strokeWidth="2" />
+          <rect x="50" y="79" width="7" height="5" rx="1.2" fill={trimColor} opacity="0.85" />
+        </>
+      ) : (
+        <>
+          <path d="M35 66 L44 76 L53 66 Z" fill={p.innerShirt} />
+          <rect x="42.5" y="75" width="3" height="17" fill={trimColor} opacity="0.7" />
+        </>
+      )}
 
       {/* Neck & accessories on collar */}
       <rect x="39" y="57" width="10" height="11" rx="4" fill={p.skin} />
