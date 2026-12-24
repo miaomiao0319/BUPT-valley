@@ -80,7 +80,7 @@ test('meal charges once after decay, rejects unaffordable or invalid actions ato
   assert.equal(s(g).clock.minuteOfDay, 540);
   reject(g, () => c.buyFood('meal', cafe, stamp), 'STALE_CLOCK');
 });
-test('fractional updates, restore, fast-forward and zero delta preserve hunger accounting', () => {
+test('fractional updates, restore, fast-forward and zero delta preserve hunger and energy accounting', () => {
   const a = make(),
     b = make();
   tick(a, 180);
@@ -90,8 +90,10 @@ test('fractional updates, restore, fast-forward and zero delta preserve hunger a
   for (let i = 0; i < 337; i++) tick(b, 0.5);
   assert.deepEqual(s(a).resources, s(b).resources);
   assert.equal(s(a).resources.hunger, 55);
-  tick(a, 720);
+  assert.equal(s(a).resources.energy, 71);
+  tick(a, 1600);
   assert.equal(s(a).resources.hunger, 0);
+  assert.equal(s(a).resources.energy, 0);
 });
 test('midnight, sleeping and final boundary settle exactly once', () => {
   const g = make();
@@ -103,9 +105,10 @@ test('midnight, sleeping and final boundary settle exactly once', () => {
   assert.equal(s(g).resources.hunger, 85);
   sleep(g);
   assert.equal(s(g).resources.hunger, 47);
+  assert.equal(s(g).resources.energy, 100);
   assert.equal(s(g).clock.day, 2);
   tick(g, 5 * 1440 + 900);
-  set(g, { hunger: 90 });
+  set(g, { hunger: 90, energy: 100 });
   reject(g, () => g.commands.rest(dorm, 120), 'ALREADY_FULL');
   const receipts = [];
   g.subscribeEvents((e) => receipts.push(e));
@@ -117,6 +120,7 @@ test('midnight, sleeping and final boundary settle exactly once', () => {
 test('late meals cannot cross the semester boundary', () => {
   const g = make();
   tick(g, 7 * 1440 - 480 - 30);
+  set(g, { energy: 50 });
   reject(g, () => g.commands.buyFood('meal', cafe), 'TERM_OVERRUN');
 });
 test('pending choice survives reload, freezes time, leaving gives only attendance', () => {
@@ -314,6 +318,7 @@ test('invalid custom schedules cannot remove daily guarantee or overlap', () => 
 test('checkpoint reload interrupts after study and retains earned knowledge', () => {
   const g = make();
   tick(g, 1440 + 60);
+  set(g, { energy: 80 });
   const x = termTimetable().sessions[3];
   sign(g, x);
   assert(lesson(g, x).offer);
@@ -379,6 +384,7 @@ test('base model: pending lesson, challenge and semester end block changes', () 
   const g = make(),
     change = () => g.commands.setBaseModel('girl-suwan');
   tick(g, 1500);
+  set(g, { energy: 80 });
   const x = termTimetable().sessions[3];
   sign(g, x);
   reject(g, change, 'CHALLENGE_BUSY');
