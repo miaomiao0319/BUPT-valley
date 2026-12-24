@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { createBlockMesh, paint, pixelPaint } from './BlockMesh';
 import { createCampusWalker } from './TeachingLot';
 
-export type DormScenePhase = 'night-bed' | 'morning-wake' | 'morning-roam';
+export type DormScenePhase =
+  'enter-roam' | 'bed-sit' | 'night-bed' | 'morning-wake' | 'morning-roam';
 
 export type DormMoveInput = { x: number; z: number };
 
@@ -13,6 +14,10 @@ export type DormInteriorScene = {
   getPhase(): DormScenePhase;
   getPlayerPosition(): readonly [number, number];
   isAtExitDoor(): boolean;
+  isNearPlayerBed(): boolean;
+  hitTestPlayerBed(ndcX: number, ndcY: number): boolean;
+  setOutfitColors(jacketHex: string, trimHex?: string): void;
+  setBaseModel(modelId: string): void;
   update(dt: number, move?: DormMoveInput): 'exit-door' | null;
   render(renderer: THREE.WebGLRenderer, aspect: number): void;
   dispose(): void;
@@ -325,8 +330,7 @@ export function createDormInteriorScene(appearance?: PlayerAppearanceOptions): D
   floorMesh.position.set(0, -0.08, 0);
   scene.add(floorMesh);
 
-  // Ceiling, West & East walls
-  box(7.6, 0.14, 7.8, 0, 3.32, 0, wallMat);
+  // Open-top cutaway interior (no ceiling slab) so the camera is never obstructed by a white roof
   box(0.18, 3.3, 7.8, -3.82, 1.65, 0, wallMat);
   box(0.18, 3.3, 7.8, 3.82, 1.65, 0, wallMat);
   // Warm wainscoting (wall dado) + baseboard trim
@@ -522,7 +526,7 @@ export function createDormInteriorScene(appearance?: PlayerAppearanceOptions): D
 
   // === 4-PERSON DORM LAYOUT ===
   // 1. Player's bed (Northwest, sky-blue striped Stardew bed) — quilt managed separately for sleep/wake
-  addStardewBed(-2.82, -2.5, 'sky-stripe', false);
+  const playerBedGroup = addStardewBed(-2.82, -2.5, 'sky-stripe', false);
   // 2. Roommate 1's bed (Northeast, starry moon Stardew bed)
   addStardewBed(2.82, -2.5, 'starry-moon', true);
   // 3. Roommate 2's bed (Southwest, warm coral plaid Stardew bed)
@@ -635,7 +639,12 @@ export function createDormInteriorScene(appearance?: PlayerAppearanceOptions): D
     return false;
   }
 
+  const bedRaycaster = new THREE.Raycaster();
+  const bedPointer = new THREE.Vector2();
+  const bedTargets: THREE.Object3D[] = [playerBedGroup, playerBedQuilt];
+
   function applyPhaseVisuals(next: DormScenePhase) {
+    const prev = phase;
     phase = next;
     elapsed = 0;
     exitTriggered = false;
@@ -645,7 +654,7 @@ export function createDormInteriorScene(appearance?: PlayerAppearanceOptions): D
     skyPlane.material = isNight ? nightSkyMat : morningSkyMat;
     sunbeam.visible = !isNight;
 
-    // Bright sunny morning vs. calm cozy night lighting
+    // Bright sunny room vs. calm cozy night lighting
     hemi.color.setHex(isNight ? 0x90acd8 : 0xfff8e6);
     hemi.groundColor.setHex(isNight ? 0x453b32 : 0xd8c5a8);
     hemi.intensity = isNight ? 0.72 : 1.95;
@@ -661,12 +670,26 @@ export function createDormInteriorScene(appearance?: PlayerAppearanceOptions): D
       walker.group.rotation.set(-Math.PI / 2, 0, 0);
       walker.stride(0, false);
       playerBedQuilt.position.set(-2.82, 0.06, -2.5);
+    } else if (next === 'bed-sit') {
+      // Seated neatly on the bedside edge facing into the room
+      playerX = -1.72;
+      playerZ = -2.35;
+      playerYaw = Math.PI / 2;
+      walker.group.position.set(-2.22, 0.34, -2.35);
+      walker.group.rotation.set(0, Math.PI / 2, 0);
+      walker.stride(0, false);
+      playerBedQuilt.position.set(-2.82, 0, -2.5);
     } else {
-      // Standing cleanly on the warm floor right beside the player's bed (zero clipping!)
       if (next === 'morning-wake') {
-        playerX = -1.62;
-        playerZ = -2.28;
-        playerYaw = 0.35;
+        // Standing right by the sunny north window upon waking up
+        playerX = 0;
+        playerZ = -2.92;
+        playerYaw = Math.PI;
+      } else if (next === 'enter-roam' && prev !== 'bed-sit') {
+        // Entered from the south door facing into the room
+        playerX = 0;
+        playerZ = 2.05;
+        playerYaw = Math.PI;
       }
       walker.group.position.set(playerX, 0.02, playerZ);
       walker.group.rotation.set(0, playerYaw, 0);
@@ -692,6 +715,20 @@ export function createDormInteriorScene(appearance?: PlayerAppearanceOptions): D
     isAtExitDoor() {
       return Math.abs(playerX) <= 0.92 && playerZ >= 2.68;
     },
+    isNearPlayerBed() {
+      return Math.hypot(playerX - -1.95, playerZ - -2.35) <= 1.65;
+    },
+    hitTestPlayerBed(ndcX: number, ndcY: number) {
+      bedPointer.set(ndcX, ndcY);
+      bedRaycaster.setFromCamera(bedPointer, camera);
+      return bedRaycaster.intersectObjects(bedTargets, true).length > 0;
+    },
+    setOutfitColors(jacketHex: string, trimHex?: string) {
+      walker.setOutfitColors(jacketHex, trimHex);
+    },
+    setBaseModel(modelId: string) {
+      walker.setBaseModel(modelId);
+    },
     update(dt: number, move: DormMoveInput = { x: 0, z: 0 }) {
       elapsed += dt;
       if (phase === 'night-bed') {
@@ -703,18 +740,27 @@ export function createDormInteriorScene(appearance?: PlayerAppearanceOptions): D
         return null;
       }
 
-      if (phase === 'morning-wake') {
-        // Morning showcase shot: look across the bright 4-person dorm toward the radiant sun window
-        const pan = Math.min(1, elapsed / 1.1);
-        const eased = 1 - Math.pow(1 - pan, 3);
-        camera.position.set(0.25 - eased * 0.25, 2.95 - eased * 0.15, 2.85 + eased * 0.35);
-        camera.lookAt(-0.45, 1.15, -2.35);
-        // Gentle idle look toward the sunny window
-        walker.group.rotation.y = Math.PI - 0.35 + Math.sin(elapsed * 1.4) * 0.12;
+      if (phase === 'bed-sit') {
+        const gentle = Math.sin(elapsed * 1.8) * 0.012;
+        walker.group.position.set(-2.22, 0.34 + gentle, -2.35);
+        walker.group.rotation.set(0, Math.PI / 2 + Math.sin(elapsed * 0.9) * 0.06, 0);
+        camera.position.lerp(new THREE.Vector3(0.45, 2.35, -0.55), Math.min(1, dt * 6));
+        camera.lookAt(-2.35, 0.88, -2.35);
         return null;
       }
 
-      // 'morning-roam': walkable 4-person dorm exploration!
+      if (phase === 'morning-wake') {
+        // Morning showcase shot: player standing by the sunny north window
+        const pan = Math.min(1, elapsed / 1.1);
+        const eased = 1 - Math.pow(1 - pan, 3);
+        camera.position.set(0.65 - eased * 0.35, 2.55 - eased * 0.1, 0.95 + eased * 0.45);
+        camera.lookAt(0, 1.12, -2.95);
+        // Gentle idle look out the sunny window
+        walker.group.rotation.y = Math.PI + Math.sin(elapsed * 1.4) * 0.12;
+        return null;
+      }
+
+      // 'enter-roam' & 'morning-roam': walkable 4-person dorm exploration!
       const mag = Math.hypot(move.x, move.z);
       const isMoving = mag > 0.01;
       if (isMoving) {
@@ -732,12 +778,15 @@ export function createDormInteriorScene(appearance?: PlayerAppearanceOptions): D
       walker.group.rotation.set(0, playerYaw, 0);
       walker.stride(walkCycle, isMoving);
 
-      // Smooth high-angle follow camera that always keeps the bright 4-person room & sun window visible
+      // Smooth open-top follow camera that keeps the bright 4-person room unobstructed
       const targetCamX = THREE.MathUtils.clamp(playerX * 0.45, -1.3, 1.3);
       const targetCamZ = THREE.MathUtils.clamp(playerZ + 4.35, 2.6, 6.2);
-      camera.position.lerp(new THREE.Vector3(targetCamX, 3.65, targetCamZ), Math.min(1, dt * 6));
+      camera.position.lerp(new THREE.Vector3(targetCamX, 3.55, targetCamZ), Math.min(1, dt * 6));
       camera.lookAt(playerX * 0.55, 0.85, Math.min(playerZ - 0.9, 1.8));
 
+      if (playerZ < 2.35) {
+        exitTriggered = false;
+      }
       if (!exitTriggered && Math.abs(playerX) <= 0.92 && playerZ >= 2.68) {
         exitTriggered = true;
         return 'exit-door';

@@ -1,4 +1,4 @@
-import type { ComponentType } from 'react';
+import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { PET_RULES, petInfo, type PetAction, type PetId, type PetState } from '../gameplay/p0';
 import type { DeepReadonly } from '../gameplay/p0/model';
 
@@ -126,12 +126,51 @@ export function petErrorMessage(code: string): string {
  * Default pet interaction overlay used in App until D's dedicated pet UI component is injected.
  * Follows the exact PetPanelProps contract designed for D integration.
  */
+const PET_HINT_DURATION_MS = 2800;
+
 export function PetInteractionPanel({
   view,
   onAction,
   onExitPhoto,
   onDismissUnlock,
 }: PetPanelProps) {
+  const [hint, setHint] = useState<string | null>(null);
+  const hintTimerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (hintTimerRef.current !== null) {
+        window.clearTimeout(hintTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  const showHint = (message: string) => {
+    setHint(message);
+    if (hintTimerRef.current !== null) {
+      window.clearTimeout(hintTimerRef.current);
+    }
+    hintTimerRef.current = window.setTimeout(() => {
+      setHint(null);
+      hintTimerRef.current = null;
+    }, PET_HINT_DURATION_MS);
+  };
+
+  const triggerPetAction = (action: PetAction, petId: PetId, lockedReason?: string) => {
+    if (view.busy) return;
+    if (lockedReason) {
+      showHint(lockedReason);
+      return;
+    }
+    if (hintTimerRef.current !== null) {
+      window.clearTimeout(hintTimerRef.current);
+      hintTimerRef.current = null;
+    }
+    setHint(null);
+    onAction(action, petId);
+  };
+
   if (view.photoPetId) {
     const pet = view.pets[view.photoPetId];
     return (
@@ -164,7 +203,25 @@ export function PetInteractionPanel({
     view.canBuyFood ||
     Boolean(follower) ||
     Boolean(view.bestFriendUnlocked) ||
-    Boolean(view.feedback);
+    Boolean(view.feedback) ||
+    Boolean(hint);
+
+  const energyReason = view.energy === 0 ? '体力不足，请先回宿舍睡觉后再互动' : undefined;
+  const strokeReason =
+    energyReason ??
+    (nearby && !nearby.canStroke
+      ? `好感度不足：当前 ${nearby.affinity}/100，达到 30 即可解锁「抚摸」`
+      : undefined);
+  const followReason =
+    energyReason ??
+    (nearby && !nearby.canFollow
+      ? `好感度不足：当前 ${nearby.affinity}/100，达到 60 即可解锁「一起走」`
+      : undefined);
+  const photoReason =
+    energyReason ??
+    (nearby && !nearby.canPhoto
+      ? `好感度不足：当前 ${nearby.affinity}/100，达到 80 即可解锁「合照」`
+      : undefined);
 
   if (!hasContent) return null;
 
@@ -200,15 +257,19 @@ export function PetInteractionPanel({
           <div className="pet-actions">
             <button
               type="button"
-              disabled={view.busy || view.energy === 0}
-              onClick={() => onAction('feed', nearby.id)}
+              disabled={view.busy}
+              aria-disabled={Boolean(energyReason) || undefined}
+              className={energyReason ? 'is-locked' : undefined}
+              onClick={() => triggerPetAction('feed', nearby.id, energyReason)}
             >
               投喂{nearby.foodLabel}
             </button>
             <button
               type="button"
-              disabled={view.busy || view.energy === 0 || !nearby.canStroke}
-              onClick={() => onAction('stroke', nearby.id)}
+              disabled={view.busy}
+              aria-disabled={Boolean(strokeReason) || undefined}
+              className={strokeReason ? 'is-locked' : undefined}
+              onClick={() => triggerPetAction('stroke', nearby.id, strokeReason)}
             >
               抚摸{nearby.strokeAvailable ? ' (+5)' : ''}
             </button>
@@ -216,31 +277,37 @@ export function PetInteractionPanel({
               <button
                 type="button"
                 disabled={view.busy}
-                onClick={() => onAction('dismiss', nearby.id)}
+                onClick={() => triggerPetAction('dismiss', nearby.id)}
               >
                 停止跟随
               </button>
             ) : (
               <button
                 type="button"
-                disabled={view.busy || view.energy === 0 || !nearby.canFollow}
-                onClick={() => onAction('follow', nearby.id)}
+                disabled={view.busy}
+                aria-disabled={Boolean(followReason) || undefined}
+                className={followReason ? 'is-locked' : undefined}
+                onClick={() => triggerPetAction('follow', nearby.id, followReason)}
               >
                 一起走
               </button>
             )}
             <button
               type="button"
-              disabled={view.busy || view.energy === 0 || !nearby.canPhoto}
-              onClick={() => onAction('photo', nearby.id)}
+              disabled={view.busy}
+              aria-disabled={Boolean(photoReason) || undefined}
+              className={photoReason ? 'is-locked' : undefined}
+              onClick={() => triggerPetAction('photo', nearby.id, photoReason)}
             >
               合照
             </button>
             {nearby.bestFriend && (
               <button
                 type="button"
-                disabled={view.busy || view.energy === 0}
-                onClick={() => onAction('special', nearby.id)}
+                disabled={view.busy}
+                aria-disabled={Boolean(energyReason) || undefined}
+                className={energyReason ? 'is-locked' : undefined}
+                onClick={() => triggerPetAction('special', nearby.id, energyReason)}
               >
                 {nearby.specialLabel}
               </button>
@@ -285,6 +352,12 @@ export function PetInteractionPanel({
             </button>
           </div>
         </div>
+      )}
+
+      {hint && (
+        <p className="pet-hint-toast" role="status" aria-live="polite">
+          {hint}
+        </p>
       )}
 
       {view.feedback && (

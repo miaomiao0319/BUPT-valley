@@ -19,7 +19,7 @@ describe('PlayerAvatarCatalog', () => {
     expect(resolvePlayerAvatar('default').id).toBe(DEFAULT_PLAYER_AVATAR_ID);
     expect(resolvePlayerAvatar(undefined).id).toBe(DEFAULT_PLAYER_AVATAR_ID);
     expect(resolvePlayerAvatar('unknown-id').id).toBe(DEFAULT_PLAYER_AVATAR_ID);
-    expect(resolvePlayerAvatar('boy-luoyang').name).toBe('洛阳');
+    expect(resolvePlayerAvatar('boy-luoyang').name).toBe('形象6');
   });
 
   it('builds 3D walkers for every avatar and switches models cleanly while keeping animations', () => {

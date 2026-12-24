@@ -349,6 +349,7 @@ test('宿舍睡觉可取消，满体力连续七天结算后开启新学期并�
   const [x, z] = toWorld(...dorm.approach);
   const location = findInteractionLocation([x, 0.73, z]);
   let mode = 'EXPLORING';
+  let requested: ((value: InteractionLocation) => void) | undefined;
   const noop = () => () => {};
   const application = {
     getMode: () => mode,
@@ -360,29 +361,42 @@ test('宿舍睡觉可取消，满体力连续七天结算后开启新学期并�
     setGameplayClock: vi.fn(),
     getInteractionLocation: () => location,
     subscribeInteractionLocation: noop,
-    onInteractionRequested: noop,
+    onInteractionRequested: (listener: (value: InteractionLocation) => void) => {
+      requested = listener;
+      return () => {
+        requested = undefined;
+      };
+    },
+    requestInteraction: () => {
+      if (!location) return false;
+      requested?.(location);
+      return true;
+    },
     isFocusPaused: () => false,
     subscribeFocusPause: noop,
     getWorldSnapshot: () => ({ sceneId: 'shahe-campus', position: [x, 0.73, z], rotationY: 0 }),
   } as unknown as GameApplication;
   render(<PrototypeIntegration application={application} />);
-  const click = async (name: string) => {
+  const click = async (name: string | RegExp) => {
     const button = await screen.findByRole('button', { name });
     await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
     fireEvent.click(button);
   };
   await click('开始新游戏');
-  await click('睡觉');
-  await click('取消');
+  await click(/回宿舍/);
+  await click(/晚安睡觉/);
+  await click('返回');
+  await click('离开床边');
   for (let day = 1; day <= 7; day++) {
-    await click('睡觉');
+    await click(/回宿舍/);
+    await click(/晚安睡觉/);
     expect(screen.getByText('第' + day + '天 · 08:00')).toBeTruthy();
-    await click('确认睡觉');
+    await click('确认晚安睡觉');
   }
   await screen.findByText('第1学期结算');
   await click('开始下一学期');
   await screen.findByText(/第2学期 · 第1天/);
-  await screen.findByRole('button', { name: '睡觉' });
+  await screen.findByRole('button', { name: /回宿舍/ });
   const repo = createLocalSaveRepository();
   const list = await repo.list();
   expect(list).toMatchObject({

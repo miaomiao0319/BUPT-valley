@@ -7,8 +7,10 @@ import {
   hasClearSegment,
   isPetPositionClear,
   PET_IDS,
+  PET_SLOT_IDS,
   PET_WORLD_CONFIG,
   PetWorldController,
+  pickRandomPetVariants,
 } from './PetSystem';
 
 const campusSolids: CampusSolid[] = sites.flatMap((site) =>
@@ -177,5 +179,71 @@ describe('PetSystem', () => {
     const solid: CampusSolid = { x: 0, z: -2, width: 4, depth: 2, height: 8 };
     const [fx, fz] = findSafeFollowSpot([0, 0.73, 0], 0, 0.35, [solid], 50, 50);
     expect(isPetPositionClear(fx, fz, 0.35, [solid], 50, 50)).toBe(true);
+  });
+
+  test('spawns 2 distinct cats and 2 distinct dogs on clear ground and roams freely across campus', () => {
+    const variants = pickRandomPetVariants();
+    expect(variants.cat).not.toBe(variants['cat-2']);
+    expect(variants.dog).not.toBe(variants['dog-2']);
+
+    const seeded = (seed: number) => {
+      let s = seed;
+      return () => {
+        s = (s * 1664525 + 1013904223) % 4294967296;
+        return s / 4294967296;
+      };
+    };
+    const c1 = new PetWorldController(campusSolids, 163, 105, {
+      randomize: true,
+      roam: true,
+      rng: seeded(17),
+    });
+    const c2 = new PetWorldController(campusSolids, 163, 105, {
+      randomize: true,
+      roam: true,
+      rng: seeded(99),
+    });
+    const s1 = c1.getAllStates();
+    const s2 = c2.getAllStates();
+    expect(PET_SLOT_IDS).toHaveLength(4);
+    for (const slotId of PET_SLOT_IDS) {
+      const radius = slotId.startsWith('cat')
+        ? PET_WORLD_CONFIG.cat.radius
+        : PET_WORLD_CONFIG.dog.radius;
+      expect(
+        isPetPositionClear(
+          s1[slotId].position[0],
+          s1[slotId].position[2],
+          radius,
+          campusSolids,
+          163,
+          105,
+        ),
+      ).toBe(true);
+    }
+    expect(
+      PET_SLOT_IDS.some(
+        (slotId) =>
+          Math.hypot(
+            s1[slotId].position[0] - s2[slotId].position[0],
+            s1[slotId].position[2] - s2[slotId].position[2],
+          ) > 1,
+      ),
+    ).toBe(true);
+
+    // Simulate 8 seconds of free roaming with player far away; pets must walk away from initial spots.
+    const before = Object.fromEntries(
+      PET_SLOT_IDS.map((slotId) => [slotId, [...s1[slotId].position]]),
+    );
+    for (let i = 0; i < 480; i++) {
+      c1.step(1 / 60, [150, 0.73, 95], 0);
+    }
+    const after = c1.getAllStates();
+    const movedCount = PET_SLOT_IDS.filter((slotId) => {
+      const b = before[slotId]!;
+      const a = after[slotId].position;
+      return Math.hypot(a[0] - b[0]!, a[2] - b[2]!) > 1.0;
+    }).length;
+    expect(movedCount).toBeGreaterThanOrEqual(3);
   });
 });

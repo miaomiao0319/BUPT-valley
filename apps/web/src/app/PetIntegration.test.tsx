@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { GameApplication } from './GameApplication';
 import { PrototypeIntegration } from './PrototypeIntegration';
-import type { PetPanelProps } from './PetBridge';
+import { buildPetView, PetInteractionPanel, type PetPanelProps } from './PetBridge';
 import { createWorld } from '../world/WorldRuntime';
 import { sites, toWorld } from '../world/CampusLayout';
 import type { NearbyPet } from '../world/PetSystem';
@@ -64,7 +64,14 @@ function setupWorldMock(initialPos: [number, number, number], initialNearby: Nea
     },
     getNearbyPet: () => nearby,
     getPetStates: vi.fn(),
+    getAllPetStates: vi.fn(),
     getPetVariants: vi.fn(() => ({ cat: 'cat-ginger' as const, dog: 'dog-shiba' as const })),
+    getAllPetVariants: vi.fn(() => ({
+      cat: 'cat-ginger' as const,
+      'cat-2': 'cat-calico' as const,
+      dog: 'dog-shiba' as const,
+      'dog-2': 'dog-corgi' as const,
+    })),
     setFollowingPet,
     playPetReaction,
     enterPhotoMode,
@@ -138,8 +145,9 @@ test('buys food at cafeteria, feeds/strokes near cat, and syncs follow across sl
   harness.setPos([dormX, 0.73, dormZ]);
   harness.setNearby(null);
   act(() => harness.tick(200));
-  await clickEnabled('睡觉');
-  await clickEnabled('确认睡觉');
+  await clickEnabled(/回宿舍/);
+  await clickEnabled(/晚安睡觉/);
+  await clickEnabled('确认晚安睡觉');
   await waitFor(() => expect(screen.getByText(/第2天/)).toBeTruthy());
 
   // Day 2: feed twice (40) + stroke (+5 => 45).
@@ -156,8 +164,9 @@ test('buys food at cafeteria, feeds/strokes near cat, and syncs follow across sl
   // Sleep to Day 3 and feed twice (65) => follow unlocked!
   harness.setNearby(null);
   act(() => harness.tick(400));
-  await clickEnabled('睡觉');
-  await clickEnabled('确认睡觉');
+  await clickEnabled(/回宿舍/);
+  await clickEnabled(/晚安睡觉/);
+  await clickEnabled('确认晚安睡觉');
   await waitFor(() => expect(screen.getByText(/第3天/)).toBeTruthy());
 
   harness.setNearby({ id: 'cat', distance: 1.2, position: [dormX, 0.02, dormZ + 1.2] });
@@ -186,8 +195,9 @@ test('buys food at cafeteria, feeds/strokes near cat, and syncs follow across sl
   harness.setFollowingPet.mockClear();
   harness.setNearby(null);
   act(() => harness.tick(600));
-  await clickEnabled('睡觉');
-  await clickEnabled('确认睡觉');
+  await clickEnabled(/回宿舍/);
+  await clickEnabled(/晚安睡觉/);
+  await clickEnabled('确认晚安睡觉');
   await waitFor(() => expect(screen.getByText(/第4天/)).toBeTruthy());
   expect(harness.setFollowingPet).toHaveBeenLastCalledWith(null, {
     reposition: false,
@@ -235,4 +245,51 @@ test('supports injecting a custom D PetPanel and handles photo mode entry/exit',
   expect(screen.getByText('photo:off')).toBeTruthy();
 
   app.dispose();
+});
+
+test('clicking locked pet actions shows temporary affinity threshold hint and auto-hides', () => {
+  vi.useFakeTimers();
+  try {
+    const onAction = vi.fn();
+    const pets = {
+      catAffinity: 0,
+      dogAffinity: 20,
+      food: { cat: 0, dog: 1 },
+      fed: { cat: 0, dog: 2 },
+      stroked: { cat: false, dog: false },
+      photoBadge: { cat: false, dog: false },
+      following: null,
+    };
+    const view = buildPetView({
+      pets,
+      nearbyPetId: 'dog',
+      canBuyFood: false,
+      photoPetId: null,
+      coins: 50,
+      energy: 100,
+      busy: false,
+      feedback: '',
+      bestFriendUnlocked: null,
+    });
+
+    render(<PetInteractionPanel view={view} onAction={onAction} onExitPhoto={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '抚摸' }));
+    expect(screen.getByText('好感度不足：当前 20/100，达到 30 即可解锁「抚摸」')).toBeTruthy();
+    expect(onAction).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '一起走' }));
+    expect(screen.getByText('好感度不足：当前 20/100，达到 60 即可解锁「一起走」')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '合照' }));
+    expect(screen.getByText('好感度不足：当前 20/100，达到 80 即可解锁「合照」')).toBeTruthy();
+    expect(onAction).not.toHaveBeenCalled();
+
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(screen.queryByText(/即可解锁/)).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });

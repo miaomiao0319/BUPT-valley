@@ -131,6 +131,50 @@ test('outfit confirmation invalidates on price change or losing eligibility', ()
   expect(screen.queryByText('装备运动服')).toBeNull();
 });
 
+test('outfit shop allows previewing unowned and locked outfits before purchase', () => {
+  const submit = vi.fn();
+  const renderPreview = vi.fn((outfit: { id: string; name: string }) => (
+    <div data-testid="try-on-preview">{`试穿:${outfit.name}`}</div>
+  ));
+  render(
+    <OutfitPanel
+      {...common}
+      balance={50}
+      wardrobe={false}
+      onCommand={submit}
+      renderPreview={renderPreview}
+      items={[
+        {
+          id: 'default',
+          name: '校园常服',
+          color: '#f0e8d7',
+          trimColor: '#684752',
+          price: 0,
+          condition: '初始自带',
+          unlocked: true,
+          owned: true,
+          equipped: true,
+        },
+        {
+          id: 'hoodie',
+          name: '邮苑卫衣',
+          color: '#4f78a8',
+          trimColor: '#223a54',
+          price: 30,
+          condition: '在学生活动中心花费 30 邮币购买',
+          unlocked: false,
+          owned: false,
+          equipped: false,
+        },
+      ]}
+    />,
+  );
+  expect(screen.getByTestId('try-on-preview').textContent).toBe('试穿:校园常服');
+  fireEvent.click(screen.getByRole('button', { name: /^邮苑卫衣/ }));
+  expect(screen.getByTestId('try-on-preview').textContent).toBe('试穿:邮苑卫衣');
+  expect(submit).not.toHaveBeenCalled();
+});
+
 test('the eight campus event templates have unique IDs and an ignore option', () => {
   expect(new Set(campusEvents.map((event) => event.id)).size).toBe(8);
   expect(

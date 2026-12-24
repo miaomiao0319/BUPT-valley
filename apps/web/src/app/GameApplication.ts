@@ -3,7 +3,7 @@ import { createWorld } from '../world/WorldRuntime';
 import { EventBus } from './EventBus';
 import { GameModeManager, type GameMode } from './GameModeManager';
 import type { WorldSnapshot } from '../world/WorldSnapshot';
-import type { NearbyPet, PetRuntimeState } from '../world/PetSystem';
+import type { NearbyPet, PetRuntimeState, PetSlotId } from '../world/PetSystem';
 import type { PetVariantId } from '../world/PetCatalog';
 import type { PetId } from '../world/PetVisual';
 import type { DormScenePhase } from '../world/DormInterior';
@@ -128,6 +128,22 @@ export class GameApplication {
       this.dormExitListeners.delete(listener);
     };
   };
+  private dormBedClickListeners = new Set<(dormId: string) => void>();
+  readonly onDormBedClicked = (listener: (dormId: string) => void) => {
+    this.dormBedClickListeners.add(listener);
+    return () => {
+      this.dormBedClickListeners.delete(listener);
+    };
+  };
+  private nearDormBed = false;
+  private nearDormBedListeners = new Set<() => void>();
+  readonly isNearDormBed = () => this.nearDormBed;
+  readonly subscribeNearDormBed = (listener: () => void) => {
+    this.nearDormBedListeners.add(listener);
+    return () => {
+      this.nearDormBedListeners.delete(listener);
+    };
+  };
   private canteenActive = false;
   private canteenEnterListeners = new Set<(canteenId: string) => void>();
   private canteenExitListeners = new Set<(canteenId: string) => void>();
@@ -168,7 +184,7 @@ export class GameApplication {
       this.photoPetId === null;
     const dormWalkEnabled =
       this.dormRoomActive &&
-      this.dormPhase === 'morning-roam' &&
+      (this.dormPhase === 'enter-roam' || this.dormPhase === 'morning-roam') &&
       !this.focusPaused &&
       !this.mapOpen;
     const canteenWalkEnabled =
@@ -244,6 +260,14 @@ export class GameApplication {
       const world = await createWorld(container, () => this.input.direction(), {
         onDormExitDoor: (dormId) => {
           for (const listener of [...this.dormExitListeners]) listener(dormId);
+        },
+        onDormBedClick: (dormId) => {
+          for (const listener of [...this.dormBedClickListeners]) listener(dormId);
+        },
+        onDormNearBedChange: (near) => {
+          if (this.nearDormBed === near) return;
+          this.nearDormBed = near;
+          for (const listener of [...this.nearDormBedListeners]) listener();
         },
         onCanteenEnterDoor: (canteenId) => {
           for (const listener of [...this.canteenEnterListeners]) listener(canteenId);
@@ -325,8 +349,14 @@ export class GameApplication {
   getPetStates(): Record<PetId, PetRuntimeState> | null {
     return this.world?.getPetStates?.() ?? null;
   }
+  getAllPetStates(): Record<PetSlotId, PetRuntimeState> | null {
+    return this.world?.getAllPetStates?.() ?? null;
+  }
   getPetVariants(): Record<PetId, PetVariantId> {
     return this.world?.getPetVariants?.() ?? { cat: 'cat-ginger', dog: 'dog-shiba' };
+  }
+  getAllPetVariants(): Partial<Record<PetSlotId, PetVariantId>> {
+    return this.world?.getAllPetVariants?.() ?? this.getPetVariants();
   }
   enterDormRoom(dormId: string, phase: DormScenePhase = 'night-bed'): boolean {
     if (this.disposed || !this.world?.enterDormRoom) return false;

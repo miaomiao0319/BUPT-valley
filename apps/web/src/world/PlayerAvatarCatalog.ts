@@ -64,7 +64,7 @@ export const DEFAULT_PLAYER_AVATAR_ID: PlayerAvatarId = 'girl-linxi';
 export const PLAYER_AVATARS: readonly PlayerAvatarSpec[] = [
   {
     id: 'girl-linxi',
-    name: '林汐',
+    name: '形象1',
     gender: 'female',
     styleTitle: '元气高马尾 · 奶油学院风',
     tags: ['高马尾', '百褶裙'],
@@ -92,7 +92,7 @@ export const PLAYER_AVATARS: readonly PlayerAvatarSpec[] = [
   },
   {
     id: 'girl-suwan',
-    name: '苏晚',
+    name: '形象2',
     gender: 'female',
     styleTitle: '温婉黑长直 · 法式书卷风',
     tags: ['金丝眼镜', '黑长直'],
@@ -120,7 +120,7 @@ export const PLAYER_AVATARS: readonly PlayerAvatarSpec[] = [
   },
   {
     id: 'girl-xiaotao',
-    name: '晓桃',
+    name: '形象3',
     gender: 'female',
     styleTitle: '俏皮双丸子 · 甜酷多巴胺',
     tags: ['双丸子头', '高帮帆布'],
@@ -148,7 +148,7 @@ export const PLAYER_AVATARS: readonly PlayerAvatarSpec[] = [
   },
   {
     id: 'boy-chenyu',
-    name: '陈宇',
+    name: '形象4',
     gender: 'male',
     styleTitle: '清爽碎盖 · 阳光校草风',
     tags: ['蓬松碎盖', '复古板鞋'],
@@ -176,7 +176,7 @@ export const PLAYER_AVATARS: readonly PlayerAvatarSpec[] = [
   },
   {
     id: 'boy-linmo',
-    name: '林墨',
+    name: '形象5',
     gender: 'male',
     styleTitle: '冷调微分 · 清冷学霸风',
     tags: ['银框眼镜', '微分碎发'],
@@ -204,7 +204,7 @@ export const PLAYER_AVATARS: readonly PlayerAvatarSpec[] = [
   },
   {
     id: 'boy-luoyang',
-    name: '洛阳',
+    name: '形象6',
     gender: 'male',
     styleTitle: '焦糖微卷 · 复古潮男风',
     tags: ['头戴耳机', '工装束脚'],
