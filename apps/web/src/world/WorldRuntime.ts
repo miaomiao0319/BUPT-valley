@@ -3,7 +3,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { createCampusScene, halfDepth, halfWidth } from './CampusScene';
 import { computeDayNightState } from './DayNightLighting';
 import { createCampusWalker } from './TeachingLot';
-import { validateCampusSnapshot, type WorldSnapshot } from './WorldSnapshot';
+import { resolveSafeCampusPosition, type WorldSnapshot } from './WorldSnapshot';
 import { firstPersonMovement, preventSidewaysSlide } from './FirstPersonMovement';
 import { resolveBuildingOcclusion, type BuildingOcclusionHit } from './CameraAvoidance';
 import {
@@ -756,9 +756,15 @@ export async function createWorld(
         };
       },
       restoreSnapshot(snapshot: WorldSnapshot): boolean {
-        if (!validateCampusSnapshot(snapshot, campus.solids, halfWidth, halfDepth)) return false;
+        const safePosition = resolveSafeCampusPosition(
+          snapshot,
+          campus.solids,
+          halfWidth,
+          halfDepth,
+        );
+        if (!safePosition) return false;
         if (photoSession) exitPhotoSession();
-        const [x, y, z] = snapshot.position;
+        const [x, y, z] = safePosition;
         body.setTranslation({ x, y, z }, true);
         body.setNextKinematicTranslation({ x, y, z });
         world.step();

@@ -76,6 +76,18 @@ function sameCheckpointData(saved: unknown, world: unknown, game: Snapshot): boo
   );
 }
 
+async function waitForWorldReady(application: GameApplication, timeoutMs = 5000) {
+  const immediate = application.getWorldSnapshot();
+  if (immediate) return immediate;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => window.setTimeout(resolve, 40));
+    const snap = application.getWorldSnapshot();
+    if (snap) return snap;
+  }
+  return application.getWorldSnapshot();
+}
+
 function persistedFingerprint(s: Snapshot): string {
   return JSON.stringify({
     d: s.clock.day,
@@ -483,7 +495,7 @@ export function PrototypeIntegration({
   }, [application, manager]);
 
   const writeCheckpoint = useCallback(async () => {
-    const world = application.getWorldSnapshot();
+    const world = await waitForWorldReady(application);
     if (!world) {
       saveErrorRef.current = 'WORLD_NOT_READY';
       setSaveError('WORLD_NOT_READY');
@@ -1200,7 +1212,7 @@ export function PrototypeIntegration({
         setStatus(`读取失败：${prepared.error.code}`);
         return false;
       }
-      const oldWorld = application.getWorldSnapshot();
+      const oldWorld = await waitForWorldReady(application);
       if (!oldWorld) {
         setStatus('读取失败：场景未就绪');
         return false;
@@ -2197,21 +2209,6 @@ export function PrototypeIntegration({
   if (dormCutscene) {
     const isDormRoaming =
       dormCutscene.stage === 'enter-roam' || dormCutscene.stage === 'morning-roam';
-    const sitOnBed = () => {
-      application.setDormPhase?.('bed-sit');
-      setDormCutscene((cur) =>
-        cur
-          ? {
-              ...cur,
-              stage: 'bed-sit',
-              atDoor: false,
-              bedStep: 'choose',
-              napDuration: cur.napDuration ?? 60,
-              bedFeedback: '',
-            }
-          : null,
-      );
-    };
     const leaveBed = () => {
       if (dormCutscene.inDorm3D) {
         application.setDormPhase?.('enter-roam');
@@ -2394,7 +2391,7 @@ export function PrototypeIntegration({
                     : dormCutscene.atDoor
                       ? '已走到寝室门口，是否现在下楼出门？'
                       : nearDormBed
-                        ? '已走到床边，点击床铺或右侧按钮坐到床上。'
+                        ? '已走到床边，直接点击床铺即可坐到床上休息或睡觉。'
                         : dormCutscene.bedFeedback
                           ? `${dormCutscene.bedFeedback} · 走到床边点击床可继续休息，走到门口可下楼。`
                           : '按 WASD / 方向键在宿舍内走动，走到床边点击床可小憩或睡觉，走到门口可选择下楼。'}
@@ -2412,11 +2409,6 @@ export function PrototypeIntegration({
               }}
             >
               在宿舍走动
-            </button>
-          )}
-          {isDormRoaming && nearDormBed && !dormCutscene.atDoor && (
-            <button type="button" className="dorm-exit-btn" onClick={sitOnBed}>
-              坐到床上
             </button>
           )}
           {isDormRoaming && dormCutscene.atDoor && (
