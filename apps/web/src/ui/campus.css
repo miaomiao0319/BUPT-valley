@@ -34,7 +34,7 @@
 }
 .campus-ui .campus-hud strong { font-size: 16px; }
 .campus-ui .campus-card p { margin: 7px 0 0; font-size: 13px; line-height: 1.5; }
-.campus-ui nav { display: flex; gap: 6px; margin-top: 8px; }
+.campus-ui nav { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .campus-ui button {
   font: inherit;
   font-size: 13px;
@@ -57,10 +57,10 @@
   overflow: auto;
   pointer-events: auto;
 }
-.campus-ui .campus-panel .campus-card { margin: 9px 0; box-shadow: none; background: #edf3e9; }
+.campus-ui .campus-panel .campus-card { overflow-wrap: anywhere; margin: 9px 0; box-shadow: none; background: #edf3e9; }
 .campus-ui .campus-panel-head { display: flex; justify-content: space-between; align-items: center; }
 .campus-ui .campus-panel-head h2 { font-size: 21px; margin: 0 0 10px; }
-.campus-ui [role='tablist'] { display: flex; gap: 8px; }
+.campus-ui [role='tablist'] { display: flex; flex-wrap: wrap; gap: 8px; }
 .campus-ui progress { width: 100%; accent-color: var(--campus-accent); }
 @media (max-width: 600px) {
   .campus-ui .campus-panel { left: 12px; right: 12px; top: 12px; bottom: 12px; width: auto; }

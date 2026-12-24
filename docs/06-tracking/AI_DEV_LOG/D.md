@@ -1,5 +1,12 @@
 # D · AI 辅助开发记录
 
+## V1 最终收尾 · D-FIX-01 至 D-FIX-06
+
+- 原 D-llf `68c1b74` 已包含远端 `dbee3a5`，无需本地同步合并。原两份 stash 保留。
+- 核对正式 V1 休息、课堂行为、八门课程、地图事件、四款小游戏与界面。D 仅调整课程类型可选显示和窄视口换行，补充 16 场课和八门课进度验证。A 的课程类别映射、休息上限文案和全局事件重开入口见 Handoff。
+- 本机 Node v24.24.0 执行 `npm test`，Web 268/268、Server 16/16。执行 `node --test apps/web/src/gameplay/p0/term.node-test.mjs`，24/24 通过。未进行人工浏览器验收。
+- 前后端类型检查、Lint、Prettier、Build、Shared Docs、PR Docs、Contract Changes 和工作区及暂存区空白检查均通过。构建有大分块警告。PR Docs 与 Contract Changes 检查已提交的基线差异，本轮未提交改动另以全量测试和工作区差异验证。
+
 ## PR #26 · 英语出词公平性复审修复
 
 - 以 D-llf 的 `04db8c8` 为基线。目标与非目标词位用现有种子随机数执行 Fisher–Yates 洗牌，固定每局 23 个目标词。其余出词及计分接口沿用原实现。

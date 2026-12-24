@@ -125,6 +125,36 @@ test('schedule shows seven days, attendance, course data and both tabs remain us
   expect(panel.mock.calls).toEqual([[true], [false]]);
 });
 
+test('schedule and progress show all eight courses and accept App course categories', () => {
+  const names = ['高等数学', '体育', '英语', '计算机基础', '物理', '思想政治', '大学语文', '艺术'];
+  const courses: CampusData['courses'] = names.flatMap((name, index) =>
+    [0, 1].map((session) => ({
+      id: `${index}-${session}`,
+      day: ((index + session) % 7) + 1,
+      name,
+      time: session === 0 ? '09:00' : '14:00',
+      place: '教学楼',
+      attendance: '未签到',
+      category: index < 4 ? 'featured' : 'regular',
+    })),
+  );
+  const progress = names.map((name, index) => ({ name, knowledge: 10 * index, mastered: false }));
+  render(
+    <CampusUI data={{ ...data, courses, progress }} onAction={vi.fn()} onPanelChange={vi.fn()} />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: '课程' }));
+  expect(screen.getByText(/09:00.*高等数学.*特色课/)).toBeTruthy();
+  expect(screen.getByText(/14:00.*艺术.*普通课/)).toBeTruthy();
+  expect(screen.getAllByText(/特色课/)).toHaveLength(8);
+  expect(screen.getAllByText(/普通课/)).toHaveLength(8);
+  fireEvent.click(screen.getByRole('tab', { name: '学习进度' }));
+  for (const [index, name] of names.entries()) {
+    expect(screen.getByRole('progressbar', { name }).getAttribute('value')).toBe(
+      String(index * 10),
+    );
+  }
+});
+
 test('HUD and panel stop keyboard events reaching world while emitting actions', () => {
   const world = vi.fn();
   window.addEventListener('keydown', world);
