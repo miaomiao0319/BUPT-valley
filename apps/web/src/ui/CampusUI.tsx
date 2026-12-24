@@ -22,6 +22,7 @@ export interface CampusData {
     time: string;
     place: string;
     attendance: string;
+    category?: 'regular' | 'featured';
   }[];
   nextCourse: string;
   progress: readonly { name: string; knowledge: number; mastered: boolean }[];
@@ -151,7 +152,10 @@ export function CampusUI({
                     .filter((c) => c.day === day)
                     .map((c) => (
                       <p key={c.id}>
-                        {c.time} · {c.name} · {c.place} · {c.attendance}
+                        {c.time} · {c.name}
+                        {c.category &&
+                          (c.category === 'featured' ? ' · 特色课' : ' · 普通课')} · {c.place} ·{' '}
+                        {c.attendance}
                       </p>
                     ))}
                   {!data.courses.some((c) => c.day === day) && <p>无课程</p>}
